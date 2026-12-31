@@ -58,7 +58,7 @@ private:
     void dos(); void mouseInt(); bool bios16(); void video(); bool dosKey(bool echo); void keyIrq(); bool dosChar_ = false; uint8_t dosExt_ = 0;
     // words built into the program: known addresses -> translated copy in the unused ROM area
     LangPack pack_; std::map<uint32_t, uint16_t> words_; uint16_t dg_ = 0, names_ = 0, romAt_ = 0x1000, ring_ = 0xE000; std::map<std::string, uint16_t> rom_;
-    uint16_t romText(const std::string& s); uint16_t ringText(const std::string& s); void initWords(const std::vector<uint8_t>& exe, uint16_t ld); void nameBlock(uint16_t seg, uint16_t off, int n); std::string printObject(); void enterFrame();
+    uint16_t romText(const std::string& s); uint16_t ringText(const std::string& s); void initWords(const std::vector<uint8_t>& exe, uint16_t ld); void nameBlock(uint16_t seg, uint16_t off, int n); std::string printObject(); void commandLine(); void enterFrame();
     bool curPatched_ = false; uint16_t curDs_ = 0; uint64_t curSeen_ = 0; int dirtyMs_ = 0; void frameTick();
     time_t bootTime_ = 0; int64_t clockSec_ = -1; tm clockTm_{}; tm clock();
     uint16_t allocMem(uint16_t paras, uint16_t& largest); bool resize(uint16_t seg, uint16_t paras, uint16_t& largest);

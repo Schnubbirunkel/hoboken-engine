@@ -252,6 +252,7 @@ bool Machine::hle(uint8_t n) {
     case 0x08: { uint32_t t = cpu.rd(0, 0x46C, 4) + 1; cpu.wr(0, 0x46C, t, 4); break; }
     case 0xFE: isr_ &= isr_ - 1; break;
     case 0xF8: { uint16_t o = ringText(printObject()); cpu.w(AX) = o; cpu.w(DX) = 0xF100; break; }
+    case 0xF6: commandLine(); break;
     case 0xF7: { uint16_t o = ringText(langEncode(german::number(int16_t(W(cpu.s[SS], cpu.w(SP) + 4))))); cpu.w(AX) = o; cpu.w(DX) = 0xF100; break; }
     case 0xFB: curDs_ = cpu.s[DS]; break; // replaces the game's software pointer
     case 0xFD: { uint32_t sp = cpu.r[SP]; memcpy(cpu.r, cbR_, sizeof cbR_); cpu.r[SP] = sp; uint16_t cs = cpu.s[CS]; memcpy(cpu.s, cbSg_, sizeof cbSg_); cpu.s[CS] = cs; inCb_ = false; break; }
@@ -289,7 +290,7 @@ void Machine::initWords(const std::vector<uint8_t>& x, uint16_t ld) {
 }
 void Machine::nameBlock(uint16_t s, uint16_t o, int n) {
     names_ = s; uint32_t base = Cpu::lin(s, o);
-    for (int p = 0; p < n;) { string t(reinterpret_cast<const char*>(&cpu.mem[base + p])); auto i = pack_.objects.find(t); if (i != pack_.objects.end()) if (uint16_t a = romText(german::name(i->second, german::Bare, true))) words_[base + p] = a; p += int(t.size()) + 1; }
+    for (int p = 0; p < n;) { string t(reinterpret_cast<const char*>(&cpu.mem[base + p])); auto i = pack_.objects.find(t); if (i != pack_.objects.end()) if (uint16_t a = romText(german::name(i->second, german::Bare, german::Nom))) words_[base + p] = a; p += int(t.size()) + 1; }
 }
 void Machine::enterFrame() { // far pointers to known words among the arguments -> their translation
     uint16_t bp = cpu.w(BP), ss = cpu.s[SS]; if (bp > 0xFFC0) return; const uint8_t* p = &cpu.mem[Cpu::lin(ss, bp)];
@@ -300,8 +301,20 @@ string Machine::printObject() {
     auto cstr = [&](uint16_t g, uint16_t o) { string r; while (r.size() < 150) { uint8_t c = cpu.rd(g, o++, 1); if (!c) break; r += char(c); } return r; };
     uint32_t na = Cpu::lin(cpu.w(DX), cpu.w(AX)); string en = cstr(cpu.w(DX), cpu.w(AX)), entry; (void)na; auto it = pack_.objects.find(en); entry = it != pack_.objects.end() ? it->second : "- " + en;
     auto who = [&](uint16_t ptr, uint16_t off) { return W(W(dg_, ptr), off) == obj; }; bool you = who(0x78B0, 0x21F8) || who(0x78B2, 0x21FA); char g = entry.size() > 1 && entry[1] == ' ' ? entry[0] : '-';
-    string r; bool nom = verb || cap; if (mode >= german::Subject) r = langEncode(german::pronoun(g, mode, you)); else if (mode) r = german::name(entry, mode, nom);
+    string r; bool nom = verb || cap; if (mode >= german::Subject) r = langEncode(german::pronoun(g, mode, you)); else if (mode) r = german::name(entry, mode, nom ? german::Nom : german::Acc);
     if (verb) { uint16_t o = W(ss, bp + 10), s = W(ss, bp + 12); string v = s ? cstr(s, o) : ""; if (!v.empty()) { auto q = pack_.verbs.find(v); if (q != pack_.verbs.end()) { const string& f = q->second; size_t a = f.find('|'), b = f.find('|', a + 1); v = you ? f.substr(0, a) : g == 'p' ? f.substr(b + 1) : f.substr(a + 1, b - a - 1); } r += (r.empty() ? "" : " ") + v; } }
     if (r.empty()) return r; if (cap) { static const char lo[] = "{|}", up[] = "^`@"; if (const char* k = strchr(lo, r[0])) r[0] = up[k - lo]; else r[0] = char(toupper(uint8_t(r[0]))); } else r = " " + r;
     if (flags & 0x20) r += "."; return r;
+}
+// The game has just written "Open the storage cabinet" or "Put the nail in the box" to its buffer.
+void Machine::commandLine() {
+    uint16_t bp = cpu.w(BP), ss = cpu.s[SS], o = W(ss, bp + 12), g = W(ss, bp + 14); string s; for (uint16_t p = o; s.size() < 150;) { uint8_t c = cpu.rd(g, p++, 1); if (!c) break; s += char(c); }
+    struct Obj { size_t at, end; const string* de; int mode; }; std::vector<Obj> ob; // objects, longest names first
+    for (size_t i = 0; i < s.size() && ob.size() < 2; i++) { if (s[i] != ' ') continue; Obj b{0, 0, nullptr, german::Bare};
+        for (int m = 0; m < 3; m++) { static const char* const art[] = {" the ", " a ", " "}; size_t l = strlen(art[m]); if (s.compare(i, l, art[m])) continue; for (size_t e = s.size(); e > i + l; e--) { if (e < s.size() && s[e] != ' ') continue; auto q = pack_.objects.find(s.substr(i + l, e - i - l)); if (q != pack_.objects.end()) { b = {i, e, &q->second, m == 0 ? german::The : m == 1 ? german::A : german::Bare}; break; } } if (b.de) break; }
+        if (b.de) { ob.push_back(b); i = b.end - 1; } }
+    string verb = s.substr(0, ob.empty() ? s.size() : ob[0].at), prep, key; if (!ob.empty()) { size_t e = ob.size() > 1 ? ob[1].at : s.size(); if (e > ob[0].end) prep = s.substr(ob[0].end + 1, e - ob[0].end - 1); }
+    key = prep.empty() ? verb : verb + "|" + prep; auto q = pack_.commands.find(key); string t; if (q != pack_.commands.end()) t = q->second; else { auto v = pack_.strings.find(verb); if (v == pack_.strings.end()) return; t = v->second + (ob.empty() ? "" : " {1}"); if (!prep.empty()) { auto r = pack_.strings.find(prep); t += " " + (r != pack_.strings.end() ? r->second : prep); if (ob.size() > 1) t += " {2}"; } }
+    for (int i = 0; i < 2; i++) for (int d = 0; d < 2; d++) { string k = "{" + std::to_string(i + 1) + (d ? "d}" : "}"); size_t p = t.find(k); if (p != string::npos) t.replace(p, k.size(), i < int(ob.size()) ? german::name(*ob[i].de, ob[i].mode, d ? german::Dat : german::Acc) : ""); }
+    while (!t.empty() && t.back() == ' ') t.pop_back(); if (t.size() > 78) t.resize(78); for (size_t i = 0; i <= t.size(); i++) cpu.wr(g, uint16_t(o + i), i < t.size() ? uint8_t(t[i]) : 0, 1);
 }

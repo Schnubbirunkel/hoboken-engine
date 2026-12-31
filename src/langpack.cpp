@@ -64,7 +64,7 @@ LangPack loadLangPack(const fs::path& file) {
     auto plain = [](const std::string& s) { std::string o; for (size_t i = 0; i < s.size(); i++) { if (s[i] == '\r') continue; if (s[i] != '\\' || i + 1 >= s.size()) { o += s[i]; continue; } switch (s[++i]) { case 'n': o += '\n'; break; case 't': o += '\t'; break; case 'v': o += '\x0b'; break; case 'p': o += '\x14'; break; default: o += s[i]; } } return encode(o); };
     while (std::getline(f, l)) { size_t a = l.find('\t'), b = a == std::string::npos ? a : l.find('\t', a + 1); if (b == std::string::npos) continue; std::string kind = l.substr(0, a), key = l.substr(a + 1, b - a - 1), text = plain(l.substr(b + 1));
         if (kind == "T") { size_t c = key.find(':'); if (c != std::string::npos) p.texts.push_back({atoi(key.c_str()), atoi(key.c_str() + c + 1), text}); }
-        else if (kind == "S") p.strings[key] = text; else if (kind == "O") p.objects[key] = text; else if (kind == "V") p.verbs[key] = text; }
+        else if (kind == "S") p.strings[key] = text; else if (kind == "O") p.objects[key] = text; else if (kind == "V") p.verbs[key] = text; else if (kind == "C") p.commands[key] = text; }
     p.ok = !p.texts.empty(); return p;
 }
 fs::path buildLangPack(const fs::path& game, const fs::path& cache, const LangPack& pack) {
@@ -72,7 +72,9 @@ fs::path buildLangPack(const fs::path& game, const fs::path& cache, const LangPa
     std::vector<Tr> tr; for (auto& t : pack.texts) tr.push_back({t.group, t.index, t.text});
     try { V t = load(find(game, "HOBOSTR.DAT")); if (t.empty()) return {}; store(cache / "HOBOSTR.DAT", buildText(t, tr)); } catch (...) { return {}; }
     { V e = load(find(game, "SLH.EXE")); static const uint8_t sig[] = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x0E, 0x57, 0x56, 0x8B, 0x4E, 0x06}; // numbers in words live in an overlay
-      if (e.size() > 0x56980 && std::equal(sig, sig + sizeof sig, e.begin() + 0x56968)) { e[0x56968] = 0xF1; e[0x56969] = 0xF7; e[0x5696A] = 0xCB; store(cache / "SLH.EXE", e); } }
+      if (e.size() > 0x56980 && std::equal(sig, sig + sizeof sig, e.begin() + 0x56968)) { e[0x56968] = 0xF1; e[0x56969] = 0xF7; e[0x5696A] = 0xCB;
+        static const uint8_t cmd[] = {0xB8, 1, 0, 0x50, 0x9A}; if (std::equal(cmd, cmd + 5, e.begin() + 0x51B50)) { e[0x51B50] = 0xF1; e[0x51B51] = 0xF6; e[0x51B52] = 0x6A; e[0x51B53] = 1; } // end of the command line builder
+        store(cache / "SLH.EXE", e); } }
     for (const char* n : {"HOBO_00.FNT", "HOBO_01.FNT", "HOBO_09.FNT", "HOBO_10.FNT", "HOBO_13.FNT", "HOBO_14.FNT", "HOBO_15.FNT", "HOBO_16.FNT"}) { V f = load(find(game, n)); if (f.empty()) continue; patchFont(f); store(cache / n, f); }
     return cache;
 }

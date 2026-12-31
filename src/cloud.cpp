@@ -1,4 +1,5 @@
 #include "cloud.h"
+#include "net.h"
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <chrono>
@@ -36,7 +37,6 @@ string field(const string& j, const string& k, size_t from = 0) {
     string o; for (p++; p < j.size() && j[p] != '"'; p++) { if (j[p] == '\\' && p + 1 < j.size()) p++; o += j[p]; } return o;
 }
 string enc(const string& s) { string o; char t[4]; for (uint8_t c : s) if (isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') o += char(c); else { snprintf(t, 4, "%%%02X", c); o += t; } return o; }
-string quote(const string& s) { string o = "\""; for (char c : s) { if (c == '"' || c == '\\') o += '\\'; if (c == '\n' || c == '\r') continue; o += c; } return o + "\""; }
 void privateFile(const fs::path& p, const string& d) { { std::ofstream f(p, std::ios::binary | std::ios::trunc); } std::error_code ec; fs::permissions(p, fs::perms::owner_read | fs::perms::owner_write, ec); std::ofstream f(p, std::ios::binary | std::ios::trunc); f << d; }
 }
 Cloud::Cloud(fs::path pref, fs::path saves) : pref_(std::move(pref)), saves_(std::move(saves)) {
@@ -64,14 +64,8 @@ void Cloud::run() {
         { std::lock_guard<std::mutex> l(mx_); busy_ = false; } cv_.notify_all();
     }
 }
-// Uses the system's curl (part of macOS, Windows 10+ and practically every Linux). Options go through stdin so that tokens never show up in the process list.
 Cloud::Resp Cloud::http(const string& method, const string& url, const std::vector<string>& headers, const string& data, const fs::path& upload, const fs::path& download) {
-    string u = url; if (!base_.empty()) { size_t p = u.find('/', 8); u = base_ + u.substr(p); }
-    string c = "silent\nmax-time = 25\nconnect-timeout = 10\nmax-filesize = 4000000\nproto = " + quote(base_.empty() ? "=https" : "=http") + "\nrequest = " + quote(method) + "\nurl = " + quote(u) + "\nwrite-out = \"\\n%{http_code}\"\n"; for (auto& h : headers) c += "header = " + quote(h) + "\n";
-    if (!upload.empty()) c += "data-binary = " + quote("@" + u8(upload)) + "\n"; else if (!data.empty()) c += "data-raw = " + quote(data) + "\n"; else if (method == "POST") c += "data-raw = \"\"\n"; if (!download.empty()) c += "output = " + quote(u8(download)) + "\n";
-    const char* a[] = {"curl", "-q", "-K", "-", nullptr}; SDL_Process* p = SDL_CreateProcess(a, true); if (!p) return {};
-    if (SDL_IOStream* in = SDL_GetProcessInput(p)) { size_t o = 0; while (o < c.size()) { size_t n = SDL_WriteIO(in, c.data() + o, c.size() - o); if (!n && SDL_GetIOStatus(in) != SDL_IO_STATUS_NOT_READY) break; o += n; if (!n) SDL_Delay(1); } SDL_CloseIO(in); }
-    size_t n = 0; int ec = -1; void* q = SDL_ReadProcess(p, &n, &ec); string s(q ? static_cast<char*>(q) : "", q ? n : 0); SDL_free(q); SDL_DestroyProcess(p); Resp r; size_t nl = s.rfind('\n'); if (nl == string::npos || ec) return {}; r.status = atoi(s.c_str() + nl + 1); r.body = s.substr(0, nl); return r;
+    NetRequest r; r.method = method; r.url = base_.empty() ? url : base_ + url.substr(url.find('/', 8)); r.headers = headers; r.data = data; r.upload = upload; r.download = download; NetReply a = netFetch(r); return {a.status, a.body};
 }
 void Cloud::saveToken() { privateFile(pref_ / "cloud.token", refresh_); }
 void Cloud::doSignIn() {

@@ -9,6 +9,7 @@
 #include "langpack.h"
 #include "machine.h"
 #include "scale.h"
+#include "update.h"
 struct Config { std::string game, roms; int mt32 = 0, full = 0, aspect = 0, filter = 0, scan = 0, music = 80, voice = 100, lang = -1; };
 static std::string gPref; static std::mutex gMx; static std::string gPicked; static int gHasPick = 0;
 static std::string u8(const fs::path& p) { auto s = p.u8string(); return std::string(s.begin(), s.end()); }
@@ -53,17 +54,19 @@ static void drawText(SDL_Renderer* r, float x, float y, float s, const char* t) 
     }
 }
 int main(int argc, char** argv) {
-    SDL_SetAppMetadata("Hoboken Engine", "0.3.1", "hoboken-engine");
+    SDL_SetAppMetadata("Hoboken Engine", HOBOKEN_VERSION, "hoboken-engine");
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD) && !SDL_Init(SDL_INIT_VIDEO)) { SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Hoboken Engine", SDL_GetError(), nullptr); return 1; }
     char* pp = SDL_GetPrefPath(nullptr, "HobokenEngine"); gPref = pp ? pp : "./"; SDL_free(pp);
-    Config cfg; loadCfg(cfg); std::string auto_; int autoMs = 0; bool wantMenu = false; // --shot file ms: render one frame and quit (used by CI)
-    for (int i = 1; i < argc; i++) { std::string a = argv[i]; if (a == "--shot" && i + 2 < argc) { auto_ = argv[i + 1]; autoMs = atoi(argv[i + 2]); i += 2; } else if (a == "--menu") wantMenu = true; else if (a[0] != '-') cfg.game = a; }
+    Config cfg; loadCfg(cfg); std::string auto_; int autoMs = 0, exitCode = 0; bool wantMenu = false, noUpdate = SDL_getenv("HOBOKEN_NO_UPDATE") != nullptr, updateNow = false, afterUpdate = false; // launchers that manage updates themselves can switch the check off // --shot file ms: render one frame and quit (used by CI)
+    for (int i = 1; i < argc; i++) { std::string a = argv[i]; if (a == "--shot" && i + 2 < argc) { auto_ = argv[i + 1]; autoMs = atoi(argv[i + 2]); i += 2; } else if (a == "--menu") wantMenu = true; else if (a == "--no-update") noUpdate = true; else if (a == "--update-now") updateNow = true; else if (a == "--after-update") afterUpdate = true; else if (a[0] != '-') cfg.game = a; }
+    if (afterUpdate && SDL_getenv("HOBOKEN_UPDATE_TEST_URL")) { std::ofstream(pth(gPref) / "updated.txt") << HOBOKEN_VERSION; return 0; } // automated test
     SDL_Window* win; SDL_Renderer* ren; if (!SDL_CreateWindowAndRenderer("Hoboken Engine", 1280, 960, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | (cfg.full ? SDL_WINDOW_FULLSCREEN : 0), &win, &ren)) { SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Hoboken Engine", SDL_GetError(), nullptr); return 1; }
     SDL_SetWindowMinimumSize(win, 480, 360); SDL_SetRenderVSync(ren, 1);
     SDL_AudioSpec sp{SDL_AUDIO_F32, 2, Audio::kRate}; SDL_AudioStream* au = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &sp, nullptr, nullptr); if (au) SDL_ResumeAudioStreamDevice(au);
     std::unique_ptr<Machine> m; bool bad = false, menu = wantMenu, run = true; int sel = 0, runLang = 0; SDL_Texture* tex = nullptr; int tw = 0; SDL_FRect dst{0, 0, 1, 1}; std::vector<SDL_FRect> rows;
     bool mtOk = false, packOk = false, packNew = false; int runMt = 0; std::error_code dec; fs::create_directories(pth(gPref) / "saves", dec); Cloud cloud(pth(gPref), pth(gPref) / "saves");
-    enum Item { M_RESUME, M_FULL, M_ASPECT, M_FILTER, M_SCAN, M_SOUND, M_ROMS, M_MUSIC, M_VOICE, M_CLOUD, M_LANG, M_FOLDER, M_RESTART, M_QUIT, M_COUNT }; int armed = -1;
+    enum Item { M_RESUME, M_FULL, M_ASPECT, M_FILTER, M_SCAN, M_SOUND, M_ROMS, M_MUSIC, M_VOICE, M_CLOUD, M_LANG, M_FOLDER, M_UPDATE, M_RESTART, M_QUIT, M_COUNT }; int armed = -1;
+    Updater upd(pth(gPref), HOBOKEN_VERSION, !noUpdate); uint64_t barUntil = 0;
     auto start = [&](const std::string& dir) {
         fs::path g = findGame(pth(dir)); if (g.empty()) { bad = !dir.empty(); m.reset(); return; }
         fs::path sv = pth(gPref) / "saves"; std::error_code ec; fs::create_directories(sv, ec);
@@ -81,7 +84,8 @@ int main(int argc, char** argv) {
         case M_SOUND: cfg.mt32 = !cfg.mt32; if (cfg.mt32 && cfg.roms.empty()) pickRoms(); break; case M_ROMS: pickRoms(); break;
         case M_MUSIC: cfg.music = (cfg.music + d * 10 + 110) % 110; break; case M_VOICE: cfg.voice = (cfg.voice + d * 10 + 110) % 110; break;
         case M_CLOUD: if (cloud.signedIn()) { if (was == i) cloud.signOut(); else armed = i; } else if (cloud.state() == Cloud::WaitingForUser) cloud.cancel(); else cloud.signIn(); break;
-        case M_LANG: cfg.lang = (cfg.lang + d + 4) % 4; break; case M_FOLDER: pick(); break; case M_RESTART: if (!m) break; if (was == i) { std::string g = cfg.game; start(g); menu = false; } else armed = i; break; case M_QUIT: run = false; break; } saveCfg(cfg); };
+        case M_LANG: cfg.lang = (cfg.lang + d + 4) % 4; break; case M_FOLDER: pick(); break;
+        case M_UPDATE: switch (upd.state()) { case Updater::Available: if (upd.canInstall()) upd.install(); else SDL_OpenURL("https://github.com/Schnubbirunkel/hoboken-engine/releases/latest"); break; case Updater::Ready: if (!m || was == i) { if (upd.relaunch()) run = false; } else armed = i; break; case Updater::Current: case Updater::Failed: upd.check(); break; default: break; } break; case M_RESTART: if (!m) break; if (was == i) { std::string g = cfg.game; start(g); menu = false; } else armed = i; break; case M_QUIT: run = false; break; } saveCfg(cfg); };
     // Game controller: sticks move the pointer, buttons act as mouse and keys.
     SDL_Gamepad* pad = nullptr; bool padMode = false; float gx = 160, gy = 100; int padDir = 0; uint64_t dirAt = 0; bool dirSent = false; int btn = 0; int romState = 0;
     auto tap = [&](int sc, uint8_t a = 0) { if (m) { m->key(uint8_t(sc), true, a); m->key(uint8_t(sc), false); } };
@@ -156,28 +160,32 @@ int main(int argc, char** argv) {
             } else { SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_LINEAR); SDL_RenderTexture(ren, tex, nullptr, &dst); }
             if (cfg.scan && dst.h / h >= 2) { SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND); SDL_SetRenderDrawColor(ren, 0, 0, 0, 80); float s = dst.h / h; for (int y = 0; y < h; y++) { SDL_FRect r{dst.x, dst.y + (y + 0.6f) * s, dst.w, s * 0.4f}; SDL_RenderFillRect(ren, &r); } }
         }
-        const char* const* T = kText[cfg.lang]; float s = std::max(1.f, std::floor(std::min(area.w / 420, area.h / 300))); rows.clear();
+        const char* const* T = kText[cfg.lang]; float s = std::max(1.f, std::floor(std::min(area.w / 420, area.h / 310))); rows.clear();
         auto text = [&](float x, float y, const char* t, uint32_t c) { SDL_SetRenderDrawColor(ren, c >> 16, c >> 8, c, 255); drawText(ren, x, y, s, t); };
         auto width = [&](const char* t) { return SDL_utf8strlen(t) * 8 * s; };
         if (menu) {
-            SDL_FRect box{area.x + (area.w - 400 * s) / 2, area.y + (area.h - 280 * s) / 2, 400 * s, 280 * s}; SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND); SDL_SetRenderDrawColor(ren, 0, 0, 0, 130); SDL_RenderFillRect(ren, nullptr); SDL_SetRenderDrawColor(ren, 24, 14, 52, 245); SDL_RenderFillRect(ren, &box); SDL_SetRenderDrawColor(ren, 190, 90, 255, 255); SDL_RenderRect(ren, &box);
+            SDL_FRect box{area.x + (area.w - 400 * s) / 2, area.y + (area.h - 296 * s) / 2, 400 * s, 296 * s}; SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND); SDL_SetRenderDrawColor(ren, 0, 0, 0, 130); SDL_RenderFillRect(ren, nullptr); SDL_SetRenderDrawColor(ren, 24, 14, 52, 245); SDL_RenderFillRect(ren, &box); SDL_SetRenderDrawColor(ren, 190, 90, 255, 255); SDL_RenderRect(ren, &box);
             Cloud::State cs = cloud.state();
             if (cs == Cloud::WaitingForUser) { // sign-in: show page and code, any selection of the menu item cancels
                 auto mid = [&](float y, const char* t, uint32_t c, float k) { SDL_SetRenderDrawColor(ren, c >> 16, c >> 8, c, 255); drawText(ren, box.x + (box.w - SDL_utf8strlen(t) * 8 * s * k) / 2, box.y + y * s, s * k, t); };
                 mid(40, T[S_CLOUD], 0xFFD23C, 1); mid(80, T[S_CASK1], 0xFFFFFF, 1); mid(100, cloud.url().c_str(), 0x8CE6FF, 1); mid(135, T[S_CASK2], 0xFFFFFF, 1); mid(158, cloud.code().c_str(), 0xFFD23C, 3); mid(230, T[S_CWAIT], 0xA090C0, 1); sel = M_CLOUD; rows.assign(M_COUNT, SDL_FRect{0, 0, 0, 0}); rows[M_CLOUD] = box;
             } else {
-            text(box.x + 16 * s, box.y + 14 * s, T[S_TITLE], 0xFFD23C); static const int lab[] = {S_RESUME, S_FULL, S_ASPECT, S_FILTER, S_SCAN, S_SOUND, S_ROMS, S_MUSIC, S_VOICE, S_CLOUD, S_LANG, S_FOLDER, S_AGAIN, S_QUIT};
+            text(box.x + 16 * s, box.y + 14 * s, T[S_TITLE], 0xFFD23C); static const int lab[] = {S_RESUME, S_FULL, S_ASPECT, S_FILTER, S_SCAN, S_SOUND, S_ROMS, S_MUSIC, S_VOICE, S_CLOUD, S_LANG, S_FOLDER, S_UPD, S_AGAIN, S_QUIT};
             for (int i = 0; i < M_COUNT; i++) {
                 SDL_FRect r{box.x + 8 * s, box.y + (32 + i * 16) * s, box.w - 16 * s, 16 * s}; rows.push_back(r); if (i == sel) { SDL_SetRenderDrawColor(ren, 98, 44, 160, 255); SDL_RenderFillRect(ren, &r); } text(r.x + 8 * s, r.y + 4 * s, T[lab[i]], 0xFFFFFF);
                 std::string v; switch (i) { case M_FULL: v = T[cfg.full ? S_ON : S_OFF]; break; case M_ASPECT: v = T[S_A43 + cfg.aspect]; break; case M_FILTER: v = T[S_FSHARP + cfg.filter]; break; case M_SCAN: v = T[cfg.scan ? S_ON : S_OFF]; break; case M_SOUND: v = T[cfg.mt32 ? S_MT32 : S_ADLIB]; break; case M_ROMS: if (romState < 0 || (m && runMt && !mtOk && !romState)) v = T[S_NOROMS]; else if (romState > 0 || mtOk) v = "OK"; break; case M_MUSIC: v = std::to_string(cfg.music) + "%"; break; case M_VOICE: v = std::to_string(cfg.voice) + "%"; break; case M_LANG: v = T[S_LNAME]; if (cfg.lang && m && cfg.lang == runLang && !packOk && !packNew) v += std::string(" (") + T[S_NOPACK] + ")"; break;
-                    case M_CLOUD: v = armed == i ? T[S_CSURE] : T[cs == Cloud::Unavailable ? S_CNONE : cs == Cloud::SignedOut ? S_COUT : cs == Cloud::Starting ? S_CSTART : cs == Cloud::Syncing ? S_CSYNC : cs == Cloud::Failed ? S_CFAIL : S_CIDLE]; break; case M_RESTART: if (armed == i) v = T[S_AGAIN2]; break; }
+                    case M_CLOUD: v = armed == i ? T[S_CSURE] : T[cs == Cloud::Unavailable ? S_CNONE : cs == Cloud::SignedOut ? S_COUT : cs == Cloud::Starting ? S_CSTART : cs == Cloud::Syncing ? S_CSYNC : cs == Cloud::Failed ? S_CFAIL : S_CIDLE]; break; case M_RESTART: if (armed == i) v = T[S_AGAIN2]; break;
+                    case M_UPDATE: { Updater::State u = upd.state(); v = armed == i ? T[S_AGAIN2] : u == Updater::Checking ? T[S_UCHECK] : u == Updater::Available ? T[upd.canInstall() ? S_UAVAIL : S_UPAGE] : u == Updater::Loading ? T[S_ULOAD] : u == Updater::Ready ? T[S_UREADY] : u == Updater::Failed ? T[S_UFAIL] : u == Updater::Current ? T[S_UCUR] : "-"; size_t p = v.find("%s"); if (p != std::string::npos) v.replace(p, 2, upd.latest()); break; } }
                 if (!v.empty()) text(r.x + r.w - 8 * s - width(v.c_str()), r.y + 4 * s, v.c_str(), armed == i ? 0xFFB070 : 0x8CE6FF);
             }
-            text(box.x + 16 * s, box.y + 264 * s, T[m && (cfg.lang != runLang || cfg.mt32 != runMt || packNew) ? S_RESTART : S_HELP], 0xA090C0); }
+            text(box.x + 16 * s, box.y + 280 * s, T[m && (cfg.lang != runLang || cfg.mt32 != runMt || packNew) ? S_RESTART : S_HELP], 0xA090C0); }
         } else if (!m) {
             float cy = area.y + area.h / 2; auto mid = [&](float y, const char* t, uint32_t c) { text(area.x + (area.w - width(t)) / 2, y, t, c); };
             mid(cy - 40 * s, "HOBOKEN ENGINE", 0xC060FF); mid(cy - 10 * s, T[S_PICK], 0xFFFFFF); mid(cy + 4 * s, T[S_PICK2], 0xA0A0A0); if (bad) mid(cy + 28 * s, T[S_BAD], 0xFF7070); mid(cy + 60 * s, T[S_HELP], 0x8070A0);
         }
+        if (upd.state() == Updater::Available && !barUntil) { barUntil = now + 12000; if (updateNow) upd.install(); }
+        if (updateNow && upd.state() == Updater::Ready) { upd.relaunch(); run = false; } if (updateNow && (upd.state() == Updater::Failed || now - born > 120000)) { exitCode = 1; run = false; }
+        if (!menu && now < barUntil) { std::string v = T[S_UBAR]; size_t p = v.find("%s"); if (p != std::string::npos) v.replace(p, 2, upd.latest()); float w = width(v.c_str()) + 16 * s; SDL_FRect r{area.x + area.w - w - 8 * s, area.y + 8 * s, w, 20 * s}; SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND); SDL_SetRenderDrawColor(ren, 24, 14, 52, 230); SDL_RenderFillRect(ren, &r); SDL_SetRenderDrawColor(ren, 190, 90, 255, 255); SDL_RenderRect(ren, &r); text(r.x + 8 * s, r.y + 6 * s, v.c_str(), 0xFFD23C); }
         Machine::Cursor c; if (padMode) {
             if (m && !menu && m->hostCursor() && m->cursor(c)) { float k = dst.w / 320, ky = dst.h / m->frameH; for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) { int bit = 0x8000 >> x; bool ink = c.ink[y] & bit; if (!ink && (c.keep[y] & bit)) continue; uint8_t v = ink ? 255 : 0; SDL_SetRenderDrawColor(ren, v, v, v, 255); SDL_FRect f{dst.x + (gx - c.hx + x) * k, dst.y + (gy - c.hy + y) * ky, k + 0.5f, ky + 0.5f}; SDL_RenderFillRect(ren, &f); } }
             if (SDL_CursorVisible()) SDL_HideCursor();
@@ -198,5 +206,5 @@ int main(int argc, char** argv) {
         SDL_RenderPresent(ren); if (dt < 4) SDL_Delay(4);
     }
     saveCfg(cfg); m.reset(); cloud.finish(6000); Cloud::State fin = cloud.state(); if (fin == Cloud::Syncing || fin == Cloud::Starting) { SDL_HideWindow(win); std::_Exit(0); } // never hang on a dead network
-    if (pad) SDL_CloseGamepad(pad); return 0;
+    if (pad) SDL_CloseGamepad(pad); return exitCode;
 }

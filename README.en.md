@@ -26,6 +26,10 @@ Then choose the folder that contains `SLH.EXE`, or drop it on the window. `F11` 
 
 Settings: aspect ratio (4:3 as on original monitors, or pixel perfect with whole-number scaling), graphics filter, scanlines, music device, volumes, cloud saves and language (English, German, French, Spanish).
 
+## Updates
+
+The app looks for a new version on GitHub at start and every six hours and shows it in the top right corner. `F12` > "Update" downloads it, verifies the checksum, replaces the app and restarts it. Version 0.3.1 cannot do this yet. Launchers that manage updates themselves turn it off with `--no-update` or the environment variable `HOBOKEN_NO_UPDATE=1`.
+
 ## Translating the game
 
 The engine can replace the game's texts and adds umlauts to its fonts. A language pack is a text file such as `hoboken-de.lang`; drop it on the window and restart the game. The format is described in [src/langpack.h](src/langpack.h). Language packs are not part of this repository because they derive from the original texts.
