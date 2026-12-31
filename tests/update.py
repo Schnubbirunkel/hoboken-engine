@@ -21,10 +21,10 @@ else:
     is_new = lambda: hashlib.sha256(open(program, "rb").read()).hexdigest() == digest
 good[0] = False; code = subprocess.call([program, "--update-now"], env=env, timeout=150); assert code != 0 and not is_new(), "accepted a file with a wrong checksum"; print("ok   wrong checksum refused")
 good[0] = True; code = subprocess.call([program, "--update-now"], env=env, timeout=150); assert code == 0, "update failed: %d" % code; assert is_new(), "program was not replaced"; print("ok   program replaced")
-if mac: time.sleep(4); assert subprocess.call(["pkill", "-f", program]) == 0, "new version was not started"; print("ok   new version started")
-else:
-    roots = [os.path.join(os.environ.get("APPDATA", "/nowhere")), os.environ.get("XDG_DATA_HOME", os.path.expanduser("~/.local/share"))]
-    for _ in range(100):
+if True:
+    roots = [os.path.expanduser("~/Library/Application Support"), os.path.join(os.environ.get("APPDATA", "/nowhere")), os.environ.get("XDG_DATA_HOME", os.path.expanduser("~/.local/share"))]
+    for _ in range(150):
+        if mac and subprocess.call(["pkill", "-f", "Hoboken Engine.app/Contents/MacOS"]) == 0: print("ok   new version started"); break
         if any(glob.glob(os.path.join(r, "HobokenEngine", "updated.txt")) for r in roots): print("ok   new version started"); break
         time.sleep(0.2)
     else: sys.exit("new version was not started")
