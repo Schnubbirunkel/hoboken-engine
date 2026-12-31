@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Hoboken Engine
+Comment=Native client for Superhero League of Hoboken
+Exec=hoboken-engine
+Icon=hoboken-engine
+Categories=Game;AdventureGame;
+Terminal=false

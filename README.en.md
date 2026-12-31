@@ -1,0 +1,77 @@
+# Hoboken Engine
+
+*[Deutsch](README.md)*
+
+A native client for **Superhero League of Hoboken** (Legend Entertainment, 1994) on macOS, Windows and Linux. No DOSBox needed.
+
+**No game data is included.** You need your own copy of the game.
+
+## How it works
+
+The game has no script files: its logic is machine code inside `SLH.EXE`. The engine loads that file from your copy and runs it on a built-in 16-bit interpreter, while graphics, sound, input and files are handled by native code. It is not a source port, and no original code is distributed.
+
+![Headquarters](docs/game.png)
+
+## Download
+
+The [release page](https://github.com/Schnubbirunkel/hoboken-engine/releases/latest) has all versions.
+
+- **Mac** (Apple silicon and Intel): open the `.dmg` and drag the app into Applications. macOS blocks the first start: System Settings > Privacy & Security > "Open Anyway".
+- **Windows**: run the `.exe`. If there is a warning, click "More info" and "Run anyway".
+- **Linux and Steam Deck**: make the `.AppImage` executable and start it. On the Deck add it as a non-Steam game with the "Gamepad" layout.
+
+Then choose the folder that contains `SLH.EXE`, or drop it on the window. `F11` or `Alt+Enter` toggles fullscreen, `F12` opens the settings. The game folder is never changed.
+
+![Settings](docs/settings.png)
+
+Settings: aspect ratio (4:3 as on original monitors, or pixel perfect with whole-number scaling), graphics filter, scanlines, music device, volumes, cloud saves and language (English, German, French, Spanish).
+
+## Translating the game
+
+The engine can replace the game's texts and adds umlauts to its fonts. A language pack is a text file such as `hoboken-de.lang`; drop it on the window and restart the game. The format is described in [src/langpack.h](src/langpack.h). Language packs are not part of this repository because they derive from the original texts.
+
+## Controller
+
+| Input | Action |
+|---|---|
+| Left stick / right stick | pointer, fast / precise |
+| A / B | left click / right click (help) |
+| X | Enter |
+| Y | game system menu (save, restore) |
+| D-pad | walk, two directions together = diagonal |
+| LB / RB | Page Up / Page Down |
+| Press left stick | type date and time, handy as a name for a saved game |
+| Start / Back | engine settings / Esc |
+
+## Roland MT-32
+
+Choose *Music device: Roland MT-32* and the folder with your own MT-32 or CM-32L ROM files (control and PCM ROM). They are copyrighted and not included. Without them the game keeps using AdLib.
+
+## Cloud saves
+
+Players sign in with Google by entering a short code on their phone or computer. Saved games are stored in a hidden app folder of their own Google Drive (`drive.appdata`); the program cannot see any other file. If two devices changed the same slot, both versions are kept. Requires `curl`, which is part of macOS, Windows 10+ and most Linux systems.
+
+Publishers need their own free OAuth client:
+
+1. In the [Google Cloud Console](https://console.cloud.google.com/) create a project and enable the **Google Drive API**.
+2. Set up the OAuth consent screen (audience *External*) and add the scope `https://www.googleapis.com/auth/drive.appdata`.
+3. Create an OAuth client of type **TVs and Limited Input devices**.
+4. Publish the app (*In production*). In *Testing*, sign-ins expire after seven days.
+5. For releases store the values as repository secrets `HOBOKEN_GOOGLE_ID` and `HOBOKEN_GOOGLE_SECRET`. To try it locally, put a file `google-client.ini` in the settings folder:
+
+       client_id=...
+       client_secret=...
+
+Settings folder: `~/Library/Application Support/HobokenEngine` (macOS), `%APPDATA%\HobokenEngine` (Windows), `~/.local/share/HobokenEngine` (Linux).
+
+## Status
+
+Early prototype. Tested: intro, headquarters, hero selection, map, first rounds of a fight, saving. Not yet tested: a complete playthrough, the sound of the MT-32 emulation with real ROMs, cloud saves against Google's live service.
+
+## Build
+
+    cmake -S . -B build && cmake --build build --config Release
+
+SDL3, ymfm and mt32emu are downloaded automatically. Licences: this project MIT, SDL3 zlib, ymfm BSD-3-Clause, mt32emu (Munt) LGPL 2.1 or later.
+
+Not affiliated with the rights holders of the game.

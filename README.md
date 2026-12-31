@@ -1,0 +1,73 @@
+# Hoboken Engine
+
+*[English](README.en.md)*
+
+**Superhero League of Hoboken** (Legend Entertainment, 1994) nativ auf Mac, Windows, Linux und Steam Deck, ohne DOSBox.
+
+**Spieldaten sind nicht enthalten.** Du brauchst deine eigene Kopie des Spiels.
+
+![Hauptquartier](docs/game.png)
+
+## Herunterladen
+
+Alle Versionen liegen auf der [Release-Seite](https://github.com/Schnubbirunkel/hoboken-engine/releases/latest).
+
+- **Mac** (Apple Silicon und Intel): `.dmg` öffnen und die App in den Programme-Ordner ziehen. Beim ersten Start blockiert macOS die App: Systemeinstellungen > Datenschutz & Sicherheit > „Dennoch öffnen“.
+- **Windows**: `.exe` starten. Bei einer Warnung auf „Weitere Informationen“ und „Trotzdem ausführen“ klicken.
+- **Linux und Steam Deck**: `.AppImage` ausführbar machen und starten. Auf dem Deck als Steam-fremdes Spiel hinzufügen und das Layout „Gamepad“ wählen.
+
+Dann den Ordner mit `SLH.EXE` auswählen oder ins Fenster ziehen. `F11` oder `Alt+Enter` schaltet das Vollbild um, `F12` öffnet die Einstellungen. Der Spielordner wird nie verändert.
+
+![Einstellungen](docs/settings.png)
+
+## Was drin ist
+
+- frei skalierbares Bild in 4:3 wie auf alten Monitoren oder pixelgenau, Vollbild unterhalb der Notch
+- Grafikfilter und Scanlines
+- AdLib-Musik oder Roland MT-32, Lautstärke für Musik und Stimmen getrennt
+- Controller
+- Cloud-Spielstände über das eigene Google Drive
+- Menü auf Deutsch, Englisch, Französisch und Spanisch, Spieltexte über Sprachpakete
+
+## Controller
+
+| Eingabe | Wirkung |
+|---|---|
+| Linker / rechter Stick | Mauszeiger, schnell / präzise |
+| A / B | Linksklick / Rechtsklick (Hilfe) |
+| X | Enter |
+| Y | Spielmenü (Speichern, Laden) |
+| Steuerkreuz | Laufen, zwei Richtungen zusammen = diagonal |
+| LB / RB | Bild auf / Bild ab |
+| Linken Stick drücken | schreibt Datum und Uhrzeit, praktisch als Name für Spielstände |
+| Start / Zurück | Einstellungen / Esc |
+
+## Roland MT-32
+
+Wähle „Musikgerät: Roland MT-32“ und den Ordner mit deinen eigenen ROM-Dateien eines MT-32 oder CM-32L (Control- und PCM-ROM). Sie sind geschützt und nicht enthalten. Ohne sie läuft die Musik weiter über AdLib.
+
+## Spieltexte übersetzen
+
+Die Engine kann die Texte des Spiels austauschen und ergänzt Umlaute in seinen Schriften. Ein Sprachpaket ist eine Textdatei wie `hoboken-de.lang`: ins Fenster ziehen, Spiel neu starten. Das Format steht in [src/langpack.h](src/langpack.h). Sprachpakete liegen nicht in diesem Repo, weil sie auf den Originaltexten beruhen.
+
+## Cloud-Spielstände
+
+Man meldet sich mit Google an, indem man einen kurzen Code am Handy eingibt. Die Spielstände liegen in einem versteckten App-Ordner des eigenen Google Drive, andere Dateien sieht das Programm nicht. Haben zwei Geräte denselben Stand geändert, bleiben beide erhalten.
+
+Dafür muss der Herausgeber das Programm einmalig bei Google registrieren, siehe [Cloud saves](README.en.md#cloud-saves). Solange das fehlt, steht im Menü „nicht eingerichtet“.
+
+## So funktioniert es
+
+Das Spiel hat keine Skriptdateien, seine Logik steckt als Maschinencode in `SLH.EXE`. Die Engine lädt diese Datei aus deiner Kopie und führt sie auf einem eingebauten 16-Bit-Interpreter aus. Grafik, Ton, Eingabe und Dateien übernimmt nativer Code. Es ist also kein Quellcode-Port, und es wird kein Originalcode verteilt.
+
+## Stand
+
+Früher Prototyp. Getestet sind Intro, Hauptquartier, Heldenauswahl, Karte, die ersten Kampfrunden sowie Speichern und Laden. Noch nicht getestet: ein kompletter Durchlauf, der Klang des MT-32 mit echten ROMs und die Cloud gegen Googles echten Dienst.
+
+## Selbst bauen
+
+    cmake -S . -B build && cmake --build build --config Release
+
+SDL3, ymfm und mt32emu lädt CMake selbst. Lizenzen: dieses Projekt MIT, SDL3 zlib, ymfm BSD-3-Clause, mt32emu (Munt) LGPL 2.1 oder neuer, siehe [THIRD-PARTY.txt](THIRD-PARTY.txt).
+
+Keine Verbindung zu den Rechteinhabern des Spiels.

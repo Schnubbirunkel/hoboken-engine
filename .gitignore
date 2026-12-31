@@ -1,0 +1,18 @@
+build/
+dist/
+# never commit game data
+*.EXE
+*.PIC
+*.FNT
+*.RGN
+*.MUS
+*.VOC
+*.DAT
+*.SAV
+*.SV?
+game/
+*.ROM
+*.rom
+google-client.ini
+cloud.token
+cloud.state

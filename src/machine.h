@@ -1,0 +1,61 @@
+#pragma once
+#include "audio.h"
+#include "cpu.h"
+#include <cstdio>
+#include <ctime>
+#include <deque>
+#include <filesystem>
+#include <functional>
+#include <map>
+#include <memory>
+#include <string>
+namespace fs = std::filesystem;
+struct Vga {
+    uint8_t plane[4][65536] = {}, latch[4] = {}, seq[8] = {}, gc[16] = {}, crtc[32] = {}, dac[768] = {};
+    uint8_t si = 0, gi = 0, ci = 0; int dr = 0, dw = 0; uint8_t mode = 3; bool chain4 = true, dirty = true;
+    void setMode(uint8_t m);
+    uint8_t read(uint16_t o); void write(uint16_t o, uint8_t v);
+    int height() const { return (crtc[9] & 0x1f) || (crtc[9] & 0x80) ? 200 : 400; }
+    void render(uint32_t* argb, int w, int h) const;   // 320 x height
+};
+class Machine : public Bus {
+public:
+    static constexpr int kCyclesPerMs = 40000;
+    Cpu cpu; Vga vga; Audio audio;
+    bool boot(const fs::path& game, const fs::path& save, std::string& err, const fs::path& lang = {});
+    void runMs(int ms) { runCycles(uint64_t(ms) * kCyclesPerMs); }
+    void runCycles(uint64_t n);
+    // Last completely drawn picture (320 x frameH); avoids showing half-finished screens.
+    std::vector<uint32_t> frame = std::vector<uint32_t>(320 * 400); int frameH = 200; uint32_t frameId = 0;
+    struct Cursor { uint16_t keep[16], ink[16]; int hx = 0, hy = 0; bool operator==(const Cursor& o) const { return !memcmp(this, &o, sizeof *this); } };
+    bool hostCursor() const { return curPatched_; }     // true when the front end has to draw the pointer
+    bool cursor(Cursor& c);                             // false = hidden
+    std::function<void(const std::string&)> onSaved, onDeleted;  // saved game slots
+    bool finished() const { return done_; }
+    std::string status() const;
+    void key(uint8_t scan, bool down, uint8_t ascii = 0);  // ascii: character from the host keyboard layout
+    void modifiers(bool shift, bool ctrl, bool alt) { shift_ = (shift_ & ~15) | (shift ? 2 : 0) | (ctrl ? 4 : 0) | (alt ? 8 : 0); cpu.mem[0x417] = shift_; }
+    void mouse(int x, int y, int buttons);              // game pixels, bit0 left, bit1 right
+    bool trace = false; std::map<std::string, int> unknown;
+    uint8_t vread(uint32_t a) override { return vga.read(a); }
+    void vwrite(uint32_t a, uint8_t v) override { vga.write(a, v); }
+    uint32_t in(uint16_t port, int size) override; void out(uint16_t port, uint32_t v, int size) override;
+    bool hle(uint8_t n) override;
+private:
+    struct File { FILE* f = nullptr; bool dev = false; fs::path part, final; std::function<void(const std::string&)>* done = nullptr;
+        ~File() { if (f) fclose(f); if (!part.empty()) { std::error_code ec; fs::rename(part, final, ec); if (!ec && done && *done) (*done)(final.filename().string()); } } };
+    fs::path game_, save_, lang_; std::map<int, std::shared_ptr<File>> files_; bool done_ = false; int exit_ = 0;
+    uint16_t psp_ = 0, dtaS_ = 0, dtaO_ = 0x80; std::vector<fs::path> find_; size_t findPos_ = 0;
+    uint32_t pit_ = 65536; int pitLatch_ = -1; bool pitHi_ = false, pitRd_ = false; uint64_t nextTick_ = 0, nextMs_ = 0; uint8_t pic_ = 0, irr_ = 0, isr_ = 0;
+    std::deque<uint16_t> keys_; uint8_t scan_ = 0, asc_ = 0, shift_ = 0; bool ext_ = false;
+    int mx_ = 160, my_ = 100, mb_ = 0, mxr_[2] = {0, 639}, myr_[2] = {0, 199}, mdx_ = 0, mdy_ = 0; uint16_t cbMask_ = 0, cbS_ = 0, cbO_ = 0, pend_ = 0; bool inCb_ = false;
+    int press_[2][3] = {}, rel_[2][3] = {}; uint32_t cbR_[8]; uint16_t cbSg_[6];
+    void irq(int n) { irr_ |= 1 << n; } void service();
+    void setCF(bool c); void setZF(bool z); void ret(bool ok, uint16_t ax);
+    std::string str(uint16_t s, uint16_t o); fs::path resolve(std::string dos, bool write);
+    void dos(); void mouseInt(); bool bios16(); void video(); bool dosKey(bool echo); void keyIrq(); bool dosChar_ = false; uint8_t dosExt_ = 0;
+    bool curPatched_ = false; uint16_t curDs_ = 0; uint64_t curSeen_ = 0; int dirtyMs_ = 0; void frameTick();
+    time_t bootTime_ = 0; int64_t clockSec_ = -1; tm clockTm_{}; tm clock();
+    uint16_t allocMem(uint16_t paras, uint16_t& largest); bool resize(uint16_t seg, uint16_t paras, uint16_t& largest);
+    void unk(const std::string& s) { unknown[s]++; } bool findNext(); uint32_t in8(uint16_t p); void out8(uint16_t p, uint8_t v);
+};
