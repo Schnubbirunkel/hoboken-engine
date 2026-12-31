@@ -1,6 +1,7 @@
 #pragma once
 #include "audio.h"
 #include "cpu.h"
+#include "langpack.h"
 #include <cstdio>
 #include <ctime>
 #include <deque>
@@ -22,11 +23,11 @@ class Machine : public Bus {
 public:
     static constexpr int kCyclesPerMs = 40000;
     Cpu cpu; Vga vga; Audio audio;
-    bool boot(const fs::path& game, const fs::path& save, std::string& err, const fs::path& lang = {});
+    bool boot(const fs::path& game, const fs::path& save, std::string& err, const fs::path& lang = {}, const LangPack* pack = nullptr);
     void runMs(int ms) { runCycles(uint64_t(ms) * kCyclesPerMs); }
     void runCycles(uint64_t n);
     // Last completely drawn picture (320 x frameH); avoids showing half-finished screens.
-    std::vector<uint32_t> frame = std::vector<uint32_t>(320 * 400); int frameH = 200; uint32_t frameId = 0;
+    std::vector<uint32_t> picture = std::vector<uint32_t>(320 * 400); int frameH = 200; uint32_t frameId = 0;
     struct Cursor { uint16_t keep[16], ink[16]; int hx = 0, hy = 0; bool operator==(const Cursor& o) const { return !memcmp(this, &o, sizeof *this); } };
     bool hostCursor() const { return curPatched_; }     // true when the front end has to draw the pointer
     bool cursor(Cursor& c);                             // false = hidden
@@ -41,6 +42,7 @@ public:
     void vwrite(uint32_t a, uint8_t v) override { vga.write(a, v); }
     uint32_t in(uint16_t port, int size) override; void out(uint16_t port, uint32_t v, int size) override;
     bool hle(uint8_t n) override;
+    void frame() override { enterFrame(); }
 private:
     struct File { FILE* f = nullptr; bool dev = false; fs::path part, final; std::function<void(const std::string&)>* done = nullptr;
         ~File() { if (f) fclose(f); if (!part.empty()) { std::error_code ec; fs::rename(part, final, ec); if (!ec && done && *done) (*done)(final.filename().string()); } } };
@@ -54,6 +56,9 @@ private:
     void setCF(bool c); void setZF(bool z); void ret(bool ok, uint16_t ax);
     std::string str(uint16_t s, uint16_t o); fs::path resolve(std::string dos, bool write);
     void dos(); void mouseInt(); bool bios16(); void video(); bool dosKey(bool echo); void keyIrq(); bool dosChar_ = false; uint8_t dosExt_ = 0;
+    // words built into the program: known addresses -> translated copy in the unused ROM area
+    LangPack pack_; std::map<uint32_t, uint16_t> words_; uint16_t dg_ = 0, names_ = 0, romAt_ = 0x1000, ring_ = 0xE000; std::map<std::string, uint16_t> rom_;
+    uint16_t romText(const std::string& s); uint16_t ringText(const std::string& s); void initWords(const std::vector<uint8_t>& exe, uint16_t ld); void nameBlock(uint16_t seg, uint16_t off, int n); std::string printObject(); void enterFrame();
     bool curPatched_ = false; uint16_t curDs_ = 0; uint64_t curSeen_ = 0; int dirtyMs_ = 0; void frameTick();
     time_t bootTime_ = 0; int64_t clockSec_ = -1; tm clockTm_{}; tm clock();
     uint16_t allocMem(uint16_t paras, uint16_t& largest); bool resize(uint16_t seg, uint16_t paras, uint16_t& largest);

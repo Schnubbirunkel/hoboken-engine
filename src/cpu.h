@@ -8,6 +8,7 @@ struct Bus {
     virtual void vwrite(uint32_t a, uint8_t v) = 0;
     virtual uint32_t in(uint16_t port, int size) = 0;
     virtual void out(uint16_t port, uint32_t v, int size) = 0;
+    virtual void frame() {}                             // a function with a stack frame was entered
     virtual bool hle(uint8_t n) = 0;                    // false = not ready, retry
 };
 enum { AX, CX, DX, BX, SP, BP, SI, DI };
@@ -16,7 +17,7 @@ enum { CF = 1, PF = 4, AF = 16, ZF = 64, SF = 128, TF = 256, IF = 512, DF = 1024
 struct Cpu {
     uint32_t r[8] = {}; uint16_t s[6] = {}; uint16_t ip = 0; uint32_t fl = 2;
     std::vector<uint8_t> mem = std::vector<uint8_t>(0x110000);
-    Bus* bus = nullptr; uint64_t cycles = 0; bool halted = false; const char* fault = nullptr; uint8_t faultOp = 0;
+    Bus* bus = nullptr; uint64_t cycles = 0; bool halted = false, frames = false; const char* fault = nullptr; uint8_t faultOp = 0;
 
     uint16_t& w(int i) { return *reinterpret_cast<uint16_t*>(&r[i]); }
     uint8_t& b(int i) { return reinterpret_cast<uint8_t*>(&r[i & 3])[i >> 2]; }

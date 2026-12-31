@@ -70,7 +70,7 @@ int main(int argc, char** argv) {
         auto next = std::make_unique<Machine>(); mtOk = cfg.mt32 && next->audio.mt32Open(cfg.roms); runMt = cfg.mt32;
         { std::ofstream f(sv / "LEGEND.INI", std::ios::binary); f << (mtOk ? "MUSIC=MT32 2 330\r\n" : "MUSIC=MUSIC\r\n") << "SOUND=BLASTER 5 220\r\nGAMEDATA=C:\\\r\nVOCDATA=C:\\\r\nSAVEDATA=C:\\\r\n"; }
         m = std::move(next); m->onSaved = [&](const std::string&) { cloud.requestSync(); }; m->onDeleted = [&](const std::string& n) { cloud.deleted(n); }; std::string e; runLang = cfg.lang; packNew = false; LangPack pk; if (cfg.lang) { std::string n = std::string("hoboken-") + kLangCode[cfg.lang] + ".lang"; const char* bp = SDL_GetBasePath(); for (auto& d : {pth(gPref), g, pth(bp ? bp : "")}) if (!pk.ok) pk = loadLangPack(d / n); }
-        packOk = pk.ok; bad = !m->boot(g, sv, e, buildLangPack(g, pth(gPref) / "lang", pk)); if (bad) { m.reset(); return; } cfg.game = u8(g); saveCfg(cfg); };
+        packOk = pk.ok; bad = !m->boot(g, sv, e, buildLangPack(g, pth(gPref) / "lang", pk), &pk); if (bad) { m.reset(); return; } cfg.game = u8(g); saveCfg(cfg); };
     if (!cfg.game.empty()) start(cfg.game);
     auto pick = [&] { SDL_ShowOpenFolderDialog(picked, nullptr, win, nullptr, false); };
     auto full = [&] { cfg.full = !cfg.full; SDL_SetWindowFullscreen(win, cfg.full); saveCfg(cfg); };
@@ -144,7 +144,7 @@ int main(int argc, char** argv) {
         SDL_FRect area{safe.x * scx, safe.y * scy, safe.w * scx, safe.h * scy}; if (safe.w <= 0) area = {0, 0, float(pw), float(ph)};
         SDL_SetRenderDrawColor(ren, 0, 0, 0, 255); SDL_RenderClear(ren);
         if (m) {
-            int h = m->frameH, f = 1; bool fresh = m->frameId != shown || !tex; shown = m->frameId; px.assign(m->frame.begin(), m->frame.begin() + 320 * h); const std::vector<uint32_t>* src = &px;
+            int h = m->frameH, f = 1; bool fresh = m->frameId != shown || !tex; shown = m->frameId; px.assign(m->picture.begin(), m->picture.begin() + 320 * h); const std::vector<uint32_t>* src = &px;
             if (cfg.filter != lastFilter) { fresh = true; lastFilter = cfg.filter; }
             if (cfg.filter == 2) { if (fresh) { epx(px, 320, h, a); epx(a, 640, h * 2, b); } src = &b; f = 4; }
             if (!tex || tw != 320 * f * 10000 + h) { if (tex) SDL_DestroyTexture(tex); tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, 320 * f, h * f); tw = 320 * f * 10000 + h; }

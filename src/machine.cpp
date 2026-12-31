@@ -1,4 +1,5 @@
 #include "machine.h"
+#include "german.h"
 #include <algorithm>
 #include <cctype>
 #include <ctime>
@@ -33,8 +34,8 @@ bool Machine::resize(uint16_t seg, uint16_t n, uint16_t& big) {
     return true;
 }
 // ---------------------------------------------------------------- boot
-bool Machine::boot(const fs::path& game, const fs::path& save, string& err, const fs::path& lang) {
-    lang_ = lang; game_ = game; save_ = save; std::error_code ec; fs::create_directories(save_, ec); cpu.bus = this;
+bool Machine::boot(const fs::path& game, const fs::path& save, string& err, const fs::path& lang, const LangPack* pack) {
+    lang_ = lang; if (pack && pack->ok) pack_ = *pack; game_ = game; save_ = save; std::error_code ec; fs::create_directories(save_, ec); cpu.bus = this;
     fs::path exe = resolve("SLH.EXE", false); FILE* f = exe.empty() ? nullptr : fopen(exe.string().c_str(), "rb");
     if (!f) { err = "SLH.EXE not found"; return false; }
     uint8_t h[28]; if (fread(h, 1, 28, f) != 28 || h[0] != 'M' || h[1] != 'Z') { fclose(f); err = "SLH.EXE is not a DOS program"; return false; }
@@ -56,6 +57,7 @@ bool Machine::boot(const fs::path& game, const fs::path& save, string& err, cons
     { // the routine that paints the mouse pointer -> "F1 FB ; RETF", the front end shows a real pointer instead
         uint8_t* p = &cpu.mem[ld * 16 + 0x130BC]; static const uint8_t sig[] = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x2A, 0x8B, 0x46, 0x0E, 0x2B, 0x46, 0x0A};
         if (!memcmp(p, sig, sizeof sig)) { p[0] = 0xF1; p[1] = 0xFB; p[2] = 0xCB; curPatched_ = true; } }
+    if (pack_.ok && !lang_.empty()) { std::vector<uint8_t> x; if (FILE* q = fopen(exe.string().c_str(), "rb")) { x.resize(0x4C000); x.resize(fread(x.data(), 1, x.size(), q)); fclose(q); } initWords(x, ld); }
     SW(psp_, 0, 0x20CD); SW(psp_, 2, psp_ + all); SW(psp_, 0x2C, env); SW(psp_, 0x32, 20); SW(psp_, 0x34, 0x18); SW(psp_, 0x36, psp_); memset(&cpu.mem[psp_ * 16 + 0x18], 0xff, 20); cpu.mem[psp_ * 16 + 0x80] = 0; cpu.mem[psp_ * 16 + 0x81] = 13;
     for (int i = 0; i < 5; i++) { files_[i] = std::make_shared<File>(); files_[i]->dev = true; }
     dtaS_ = psp_; cpu.s[DS] = cpu.s[ES] = psp_; cpu.s[SS] = ld + H(7); cpu.w(SP) = H(8); cpu.s[CS] = ld + H(11); cpu.ip = H(10); cpu.fl = IF | 2;
@@ -78,7 +80,7 @@ void Machine::service() {
 void Machine::frameTick() {
     // Publish once drawing has paused for 1 ms, or after 30 ms of continuous drawing (long fades).
     if (vga.dirty) { vga.dirty = false; if (++dirtyMs_ < 30) return; }
-    if (dirtyMs_) { dirtyMs_ = 0; frameH = vga.height(); vga.render(frame.data(), 320, frameH); frameId++; }
+    if (dirtyMs_) { dirtyMs_ = 0; frameH = vga.height(); vga.render(picture.data(), 320, frameH); frameId++; }
     if (curDs_ && (cpu.rd(curDs_, 0x6E40, 1) & 1)) curSeen_ = cpu.cycles;
 }
 bool Machine::cursor(Cursor& c) {
@@ -228,7 +230,7 @@ void Machine::dos() {
     case 0x2C: { cpu.cycles += 600; tm q = clock(); cpu.w(CX) = q.tm_hour << 8 | q.tm_min; cpu.w(DX) = q.tm_sec << 8 | (cpu.cycles / (kCyclesPerMs * 10) % 100); break; }
     case 0x30: cpu.w(AX) = 0x0005; cpu.w(BX) = cpu.w(CX) = 0; break; case 0x33: cpu.b(2) = 0; break; case 0x36: cpu.w(AX) = 16; cpu.w(BX) = 0x7fff; cpu.w(CX) = 512; cpu.w(DX) = 0x7fff; break;
     case 0x3C: case 0x5B: open(true, 2); break; case 0x3D: open(false, al); break; case 0x3E: if (file()) { files_.erase(bx); ret(true, al); } else ret(false, 6); break;
-    case 0x3F: { File* f = file(); if (!f) { ret(false, 6); break; } if (!f->f) { ret(true, 0); break; } std::vector<uint8_t> b(cx); size_t n = fread(b.data(), 1, cx, f->f); for (size_t i = 0; i < n; i++) cpu.wr(ds, dx + i, b[i], 1); cpu.cycles += n / 8; ret(true, n); break; }
+    case 0x3F: { File* f = file(); if (!f) { ret(false, 6); break; } if (!f->f) { ret(true, 0); break; } std::vector<uint8_t> b(cx); size_t n = fread(b.data(), 1, cx, f->f); for (size_t i = 0; i < n; i++) cpu.wr(ds, dx + i, b[i], 1); if (cpu.frames && n > 14000 && !memcmp(b.data(), "Headquarters\0Lunch", 18)) nameBlock(ds, dx, int(n)); cpu.cycles += n / 8; ret(true, n); break; }
     case 0x40: { File* f = file(); if (!f) { ret(false, 6); break; } if (!f->f) { if (trace) for (int i = 0; i < cx; i++) fputc(cpu.rd(ds, dx + i, 1), stderr); ret(true, cx); break; } fflush(f->f); long at = ftell(f->f); fseek(f->f, at, SEEK_SET); if (!cx) { fs::path q; ret(true, 0); break; } for (int i = 0; i < cx; i++) fputc(cpu.rd(ds, dx + i, 1), f->f); fflush(f->f); fseek(f->f, 0, SEEK_CUR); ret(true, cx); break; }
     case 0x41: { fs::path p = resolve(str(ds, dx), false); std::error_code ec; if (!p.empty() && p.parent_path() == save_ && fs::remove(p, ec)) { if (onDeleted) onDeleted(p.filename().string()); ret(true, 0); } else ret(false, 2); break; }
     case 0x42: { File* f = file(); if (!f) { ret(false, 6); break; } if (!f->f) { ret(true, 0); cpu.w(DX) = 0; break; } fseek(f->f, int32_t(uint32_t(cx) << 16 | dx), al == 0 ? SEEK_SET : al == 1 ? SEEK_CUR : SEEK_END); uint32_t p = ftell(f->f); ret(true, p); cpu.w(DX) = p >> 16; break; }
@@ -249,6 +251,8 @@ bool Machine::hle(uint8_t n) {
     switch (n) {
     case 0x08: { uint32_t t = cpu.rd(0, 0x46C, 4) + 1; cpu.wr(0, 0x46C, t, 4); break; }
     case 0xFE: isr_ &= isr_ - 1; break;
+    case 0xF8: { uint16_t o = ringText(printObject()); cpu.w(AX) = o; cpu.w(DX) = 0xF100; break; }
+    case 0xF7: { uint16_t o = ringText(langEncode(german::number(int16_t(W(cpu.s[SS], cpu.w(SP) + 4))))); cpu.w(AX) = o; cpu.w(DX) = 0xF100; break; }
     case 0xFB: curDs_ = cpu.s[DS]; break; // replaces the game's software pointer
     case 0xFD: { uint32_t sp = cpu.r[SP]; memcpy(cpu.r, cbR_, sizeof cbR_); cpu.r[SP] = sp; uint16_t cs = cpu.s[CS]; memcpy(cpu.s, cbSg_, sizeof cbSg_); cpu.s[CS] = cs; inCb_ = false; break; }
     case 0x09: keyIrq(); isr_ &= ~2; break; case 0x0A: case 0x0B: case 0x0C: case 0x0D: case 0x0E: case 0x0F: isr_ &= isr_ - 1; break;
@@ -263,4 +267,41 @@ bool Machine::hle(uint8_t n) {
     default: unk("int " + hex(n));
     }
     return true;
+}
+// ---------------------------------------------------------------- built-in words of a language pack
+uint16_t Machine::romText(const string& s) {
+    auto i = rom_.find(s); if (i != rom_.end()) return i->second; if (romAt_ + s.size() + 1 > 0xDFF0) return 0;
+    uint16_t o = romAt_ - 0; memcpy(&cpu.mem[0xF1000 + o], s.c_str(), s.size() + 1); romAt_ += uint16_t(s.size() + 1); return rom_[s] = o;
+}
+uint16_t Machine::ringText(const string& s) { size_t n = std::min<size_t>(s.size(), 200); if (ring_ + n + 1 > 0xEFE0) ring_ = 0xE000; uint16_t o = ring_; memcpy(&cpu.mem[0xF1000 + o], s.data(), n); cpu.mem[0xF1000 + o + n] = 0; ring_ += uint16_t(n + 1); return o; }
+void Machine::initWords(const std::vector<uint8_t>& x, uint16_t ld) {
+    if (x.size() < 0x4B000) return; const uint32_t dg = 0x44C70, hdr = 0x7200; dg_ = uint16_t(ld + (dg - hdr) / 16);
+    uint32_t po = ld * 16 + 0x3B82 - 0x1220; static const uint8_t sig[] = {0x55, 0x8B, 0xEC, 0x81, 0xEC, 0xB8, 0x00, 0x57, 0x56, 0x2B, 0xC0}; if (memcmp(&cpu.mem[po], sig, sizeof sig)) return;
+    for (uint32_t a = 0x46D00; a < 0x4B000;) { size_t n = strnlen(reinterpret_cast<const char*>(&x[a]), 200); string s(reinterpret_cast<const char*>(&x[a]), n);
+        if (n) { char k[12]; snprintf(k, 12, "@%x", a); auto i = pack_.strings.find(k); if (i == pack_.strings.end()) i = pack_.strings.find(s); if (i != pack_.strings.end()) if (uint16_t o = romText(i->second)) words_[a - hdr + ld * 16u] = o; }
+        a += uint32_t(n) + 1; }
+    // print_obj(flags, object, verb): fetch the name with the game's own functions, then build the German phrase
+    auto seg = [&](uint16_t s) { return uint16_t(s - 0x122 + ld); }; std::vector<uint8_t> c = {0x55, 0x8B, 0xEC};
+    auto put = [&](std::initializer_list<int> l) { for (int v : l) c.push_back(uint8_t(v)); }; auto call = [&](uint16_t s, uint16_t o) { s = seg(s); put({0x9A, o & 255, o >> 8, s & 255, s >> 8}); };
+    put({0x83, 0x7E, 0x08, 0x00, 0x75, 0x05, 0x33, 0xC0, 0x99, 0x5D, 0xCB, 0xFF, 0x76, 0x08}); call(0x182, 0x36); put({0x59, 0x52, 0x50}); call(0x303, 0x5C4); put({0x83, 0xC4, 0x04, 0x52, 0x50, 0xB8, 1, 0, 0x50, 0xFF, 0x76, 0x08}); call(0x182, 0x2AE); put({0x83, 0xC4, 0x04, 0x58, 0x5A, 0xF1, 0xF8,
+        0xF6, 0x46, 0x06, 0x80, 0x74, 0x0D, 0x52, 0x50}); call(0x1874, 0x148E); put({0x83, 0xC4, 0x04, 0x33, 0xC0, 0x99}); put({0x5D, 0xCB});
+    memcpy(&cpu.mem[po], c.data(), c.size()); cpu.frames = true;
+}
+void Machine::nameBlock(uint16_t s, uint16_t o, int n) {
+    names_ = s; uint32_t base = Cpu::lin(s, o);
+    for (int p = 0; p < n;) { string t(reinterpret_cast<const char*>(&cpu.mem[base + p])); auto i = pack_.objects.find(t); if (i != pack_.objects.end()) if (uint16_t a = romText(german::name(i->second, german::Bare, true))) words_[base + p] = a; p += int(t.size()) + 1; }
+}
+void Machine::enterFrame() { // far pointers to known words among the arguments -> their translation
+    uint16_t bp = cpu.w(BP), ss = cpu.s[SS]; if (bp > 0xFFC0) return; const uint8_t* p = &cpu.mem[Cpu::lin(ss, bp)];
+    for (int k = 6; k < 34; k += 2) { uint16_t g = p[k + 2] | p[k + 3] << 8; if (!g || (g != dg_ && g != names_)) continue; auto i = words_.find(Cpu::lin(g, p[k] | p[k + 1] << 8)); if (i != words_.end()) { SW(ss, bp + k, i->second); SW(ss, bp + k + 2, 0xF100); } }
+}
+string Machine::printObject() {
+    uint16_t bp = cpu.w(BP), ss = cpu.s[SS], flags = W(ss, bp + 6), obj = W(ss, bp + 8); bool verb = flags & 0x40, cap = flags & 0x10; int mode = flags & 7;
+    auto cstr = [&](uint16_t g, uint16_t o) { string r; while (r.size() < 150) { uint8_t c = cpu.rd(g, o++, 1); if (!c) break; r += char(c); } return r; };
+    uint32_t na = Cpu::lin(cpu.w(DX), cpu.w(AX)); string en = cstr(cpu.w(DX), cpu.w(AX)), entry; (void)na; auto it = pack_.objects.find(en); entry = it != pack_.objects.end() ? it->second : "- " + en;
+    auto who = [&](uint16_t ptr, uint16_t off) { return W(W(dg_, ptr), off) == obj; }; bool you = who(0x78B0, 0x21F8) || who(0x78B2, 0x21FA); char g = entry.size() > 1 && entry[1] == ' ' ? entry[0] : '-';
+    string r; bool nom = verb || cap; if (mode >= german::Subject) r = langEncode(german::pronoun(g, mode, you)); else if (mode) r = german::name(entry, mode, nom);
+    if (verb) { uint16_t o = W(ss, bp + 10), s = W(ss, bp + 12); string v = s ? cstr(s, o) : ""; if (!v.empty()) { auto q = pack_.verbs.find(v); if (q != pack_.verbs.end()) { const string& f = q->second; size_t a = f.find('|'), b = f.find('|', a + 1); v = you ? f.substr(0, a) : g == 'p' ? f.substr(b + 1) : f.substr(a + 1, b - a - 1); } r += (r.empty() ? "" : " ") + v; } }
+    if (r.empty()) return r; if (cap) { static const char lo[] = "{|}", up[] = "^`@"; if (const char* k = strchr(lo, r[0])) r[0] = up[k - lo]; else r[0] = char(toupper(uint8_t(r[0]))); } else r = " " + r;
+    if (flags & 0x20) r += "."; return r;
 }

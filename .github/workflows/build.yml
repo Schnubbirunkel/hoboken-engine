@@ -24,7 +24,7 @@ jobs:
       GSEC: ${{ secrets.HOBOKEN_GOOGLE_SECRET }}
     defaults: { run: { shell: bash } }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
@@ -54,10 +54,10 @@ jobs:
               xvfb-run -a -s "-screen 0 1280x960x24" "./files/Hoboken-Engine-$v-Linux.AppImage" --appimage-extract-and-run --shot screenshots/start.bmp 3000 ;;
           esac
           ls -l files screenshots; test -s screenshots/start.bmp
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         if: always()
         with: { name: 'screenshots-${{ matrix.name }}', path: screenshots, if-no-files-found: ignore }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with: { name: 'app-${{ matrix.name }}', path: files, if-no-files-found: error }
   # A new version number in CMakeLists.txt, with notes in docs/release, becomes a release.
   # It does not wait for both Macs, so it watches the build itself.
@@ -68,16 +68,16 @@ jobs:
       actions: write
     env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}' }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Wait for Windows, Linux and one Mac
         id: wait
         timeout-minutes: 60
         run: bash .github/wait.sh "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v5
         with: { name: app-windows, path: files }
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v5
         with: { name: app-linux, path: files }
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v5
         with: { name: 'app-${{ steps.wait.outputs.mac }}', path: files }
       - name: Publish a new version
         run: |

@@ -156,7 +156,7 @@ void Cpu::step() {
     case 0x84: case 0x85: modrm(); alu(4, gete(z), getr(reg, z), z); break;
     case 0x86: case 0x87: { modrm(); uint32_t v = gete(z); sete(getr(reg, z), z); setr(reg, v, z); break; }
     case 0x88: case 0x89: modrm(); sete(getr(reg, z), z); break;
-    case 0x8A: case 0x8B: modrm(); setr(reg, gete(z), z); break;
+    case 0x8A: case 0x8B: modrm(); setr(reg, gete(z), z); if (frames && op == 0x8B && mod == 3 && reg == BP && rm == SP) bus->frame(); break;
     case 0x8C: modrm(); sete(s[reg % 6], mod == 3 ? opz : 2); break;
     case 0x8D: modrm(); setr(reg, eo, opz); break;
     case 0x8E: modrm(); s[reg % 6] = gete(2); break;
