@@ -225,6 +225,19 @@ tm Machine::clock() {
     if (sec != clockSec_) { clockSec_ = sec; time_t t = bootTime_ + sec; tm* q = localtime(&t); if (q) clockTm_ = *q; }
     return clockTm_;
 }
+// Hero selection: after REMOVE the original leaves a party member selected, ADD stays grey until the portrait on top is clicked.
+// The code that selects the next party member (it sits in an overlay, so it is changed while being read) now selects the portrait.
+static void heroPick(std::vector<uint8_t>& b, size_t n) {
+    static const uint8_t sig[] = {0x8B, 0x46, 0xE2, 0x8E, 0x46, 0x0E, 0x26, 0x39, 0x04, 0x7C, 0x03, 0x26, 0xFF, 0x0C, 0x8E, 0x46, 0x0E, 0x26, 0x8A, 0x04, 0x8E, 0x06, 0x8A, 0x7C}, // 42 bytes of code start like this
+        code[] = {0x8E, 0x46, 0x0E, 0x26, 0xC7, 0x04, 0xFF, 0xFF,             // selected party member = none
+                  0x8E, 0x06, 0xE4, 0x7C, 0x26, 0xC6, 0x06, 0x2C, 0x8D, 0x01, // the portrait is selected
+                  0x8E, 0x06, 0x8A, 0x7C, 0x26, 0xA0, 0x1E, 0x8D, 0x98, 0x8B, 0xD8, 0x8E, 0x06, 0x8C, 0x7C, 0x26, 0xC6, 0x87, 0xA2, 0x3C, 0xFF, // and remembered for this screen
+                  0x90, 0x90, 0x90};
+    static_assert(sizeof code == 42, "same length as the original");
+    if (n < sizeof code) return;
+    auto e = b.begin() + long(n), p = std::search(b.begin(), e, sig, sig + sizeof sig);
+    if (e - p >= long(sizeof code)) std::copy(code, code + sizeof code, p);
+}
 void Machine::dos() {
     uint8_t ah = cpu.b(4), al = cpu.b(0); uint16_t bx = cpu.w(BX), cx = cpu.w(CX), dx = cpu.w(DX), ds = cpu.s[DS];
     auto file = [&]() -> File* { auto i = files_.find(bx); return i == files_.end() ? nullptr : i->second.get(); };
@@ -243,7 +256,7 @@ void Machine::dos() {
     case 0x2C: { cpu.cycles += 600; clockAt_ = (cpu.cycles / kClock + 1) * kClock; tm q = clock(); cpu.w(CX) = q.tm_hour << 8 | q.tm_min; cpu.w(DX) = q.tm_sec << 8 | (cpu.cycles / kClock * kClock / (kCyclesPerMs * 10) % 100); break; }
     case 0x30: cpu.w(AX) = 0x0005; cpu.w(BX) = cpu.w(CX) = 0; break; case 0x33: cpu.b(2) = 0; break; case 0x36: cpu.w(AX) = 16; cpu.w(BX) = 0x7fff; cpu.w(CX) = 512; cpu.w(DX) = 0x7fff; break;
     case 0x3C: case 0x5B: open(true, 2); break; case 0x3D: open(false, al); break; case 0x3E: if (file()) { files_.erase(bx); ret(true, al); } else ret(false, 6); break;
-    case 0x3F: { File* f = file(); if (!f) { ret(false, 6); break; } if (!f->f) { ret(true, 0); break; } std::vector<uint8_t> b(cx); size_t n = fread(b.data(), 1, cx, f->f); Mpu::fitTracks(b, n); for (size_t i = 0; i < n; i++) cpu.wr(ds, dx + i, b[i], 1); if (cpu.frames && n > 14000 && !memcmp(b.data(), "Headquarters\0Lunch", 18)) nameBlock(ds, dx, int(n)); cpu.cycles += n / 8; ret(true, n); break; }
+    case 0x3F: { File* f = file(); if (!f) { ret(false, 6); break; } if (!f->f) { ret(true, 0); break; } std::vector<uint8_t> b(cx); size_t n = fread(b.data(), 1, cx, f->f); Mpu::fitTracks(b, n); heroPick(b, n); for (size_t i = 0; i < n; i++) cpu.wr(ds, dx + i, b[i], 1); if (cpu.frames && n > 14000 && !memcmp(b.data(), "Headquarters\0Lunch", 18)) nameBlock(ds, dx, int(n)); cpu.cycles += n / 8; ret(true, n); break; }
     case 0x40: { File* f = file(); if (!f) { ret(false, 6); break; } if (!f->f) { if (trace) for (int i = 0; i < cx; i++) fputc(cpu.rd(ds, dx + i, 1), stderr); ret(true, cx); break; } fflush(f->f); long at = ftell(f->f); fseek(f->f, at, SEEK_SET); if (!cx) { fs::path q; ret(true, 0); break; } for (int i = 0; i < cx; i++) fputc(cpu.rd(ds, dx + i, 1), f->f); fflush(f->f); fseek(f->f, 0, SEEK_CUR); ret(true, cx); break; }
     case 0x41: { fs::path p = resolve(str(ds, dx), false); std::error_code ec; if (!p.empty() && p.parent_path() == save_ && fs::remove(p, ec)) { if (onDeleted) onDeleted(p.filename().string()); ret(true, 0); } else ret(false, 2); break; }
     case 0x42: { File* f = file(); if (!f) { ret(false, 6); break; } if (!f->f) { ret(true, 0); cpu.w(DX) = 0; break; } fseek(f->f, int32_t(uint32_t(cx) << 16 | dx), al == 0 ? SEEK_SET : al == 1 ? SEEK_CUR : SEEK_END); uint32_t p = ftell(f->f); ret(true, p); cpu.w(DX) = p >> 16; break; }
