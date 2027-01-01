@@ -62,7 +62,7 @@ Eigene Sprachpakete sind Textdateien wie `hoboken-fr.lang`: ins Fenster ziehen, 
 
 Man meldet sich mit Google an, indem man einen kurzen Code am Handy eingibt. Die Spielstände liegen in einem versteckten App-Ordner des eigenen Google Drive, andere Dateien sieht das Programm nicht. Haben zwei Geräte denselben Stand geändert, bleiben beide erhalten.
 
-Dafür muss der Herausgeber das Programm einmalig bei Google registrieren, siehe [Cloud saves](README.en.md#cloud-saves). Solange das fehlt, steht im Menü „nicht eingerichtet“.
+In den fertigen Downloads ist das ab Version 0.5.1 eingerichtet. Wer selbst baut, braucht eine eigene Registrierung bei Google, siehe [Cloud saves](README.en.md#cloud-saves).
 
 ## So funktioniert es
 
