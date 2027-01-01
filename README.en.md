@@ -6,6 +6,8 @@ A native client for **Superhero League of Hoboken** (Legend Entertainment, 1994)
 
 **No game data is included.** You need your own copy of the game.
 
+<a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+
 ## How it works
 
 The game has no script files: its logic is machine code inside `SLH.EXE`. The engine loads that file from your copy and runs it on a built-in 16-bit interpreter, while graphics, sound, input and files are handled by native code. It is not a source port, and no original code is distributed.
@@ -28,7 +30,7 @@ Settings: aspect ratio (4:3 as on original monitors, or pixel perfect with whole
 
 ## Updates
 
-The app looks for a new version on GitHub at start and every six hours and shows it in the top right corner. `F12` > "Update" downloads it, verifies the checksum, replaces the app and restarts it. Version 0.3.1 cannot do this yet. RecompLauncher is detected (`RECOMPLAUNCHER=1`): the updater is off there, and settings and saved games stay in the data folder of the launcher. Other launchers that manage updates themselves turn it off with `--no-update` or the environment variable `HOBOKEN_NO_UPDATE=1`.
+The app looks for a new version on GitHub at start and every six hours and shows it in the top right corner. `F12` > "Update" downloads it, verifies the checksum, replaces the app and restarts it. Version 0.3.1 cannot do this yet. RecompLauncher is detected (`RECOMPLAUNCHER=1`): the updater is off there, and settings and saved games stay in the data folder of the launcher. Picture, sound and language can be set on the game's page in the launcher. Other launchers that manage updates themselves turn it off with `--no-update` or the environment variable `HOBOKEN_NO_UPDATE=1`.
 
 ## German translation and language packs
 
