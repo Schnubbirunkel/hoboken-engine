@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(hoboken-engine VERSION 0.6.4 LANGUAGES C CXX)
+project(hoboken-engine VERSION 0.7.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
@@ -41,7 +41,7 @@ string(REGEX REPLACE "(................................)" "\\1\n" LANG_DE "${LAN
 string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," LANG_DE "${LANG_DE}")
 file(WRITE ${CMAKE_BINARY_DIR}/lang_de.cpp.new "#include <cstddef>\nextern const unsigned char kLangDe[]; extern const size_t kLangDeSize;\nconst unsigned char kLangDe[] = {\n${LANG_DE}};\nconst size_t kLangDeSize = sizeof kLangDe;\n")
 configure_file(${CMAKE_BINARY_DIR}/lang_de.cpp.new ${CMAKE_BINARY_DIR}/lang_de.cpp COPYONLY)
-add_executable(hoboken-engine WIN32 src/main.cpp src/cpu.cpp src/vga.cpp src/machine.cpp src/audio.cpp src/dcl.cpp src/langpack.cpp src/cloud.cpp src/mpu.cpp src/net.cpp src/update.cpp ${CMAKE_BINARY_DIR}/lang_de.cpp
+add_executable(hoboken-engine WIN32 src/main.cpp src/cpu.cpp src/vga.cpp src/machine.cpp src/extras.cpp src/audio.cpp src/dcl.cpp src/langpack.cpp src/cloud.cpp src/mpu.cpp src/net.cpp src/update.cpp ${CMAKE_BINARY_DIR}/lang_de.cpp
   ${YMFM_DIR}/src/ymfm_opl.cpp ${YMFM_DIR}/src/ymfm_adpcm.cpp ${YMFM_DIR}/src/ymfm_pcm.cpp)
 target_include_directories(hoboken-engine PRIVATE ${YMFM_DIR}/src)
 target_link_libraries(hoboken-engine PRIVATE mt32emu Threads::Threads)

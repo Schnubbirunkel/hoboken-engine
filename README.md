@@ -30,6 +30,7 @@ Die App sucht beim Start und danach alle sechs Stunden auf GitHub nach einer neu
 - Grafikfilter und Scanlines
 - AdLib-Musik oder Roland MT-32, Lautstärke für Musik und Stimmen getrennt
 - Controller mit frei wählbarer Belegung und einstellbaren Sticks
+- Hinweise, was gegen Zustände wie „Paranoid“ hilft (Maus darauf halten), und am Lagerschrank ein Knopf für die beste Ausrüstung
 - Cloud-Spielstände über das eigene Google Drive
 - Komplette deutsche Übersetzung eingebaut, Menü außerdem auf Englisch, Französisch und Spanisch
 

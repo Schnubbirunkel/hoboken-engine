@@ -81,7 +81,7 @@ int main(int argc, char** argv) {
         auto next = std::make_unique<Machine>(); mtOk = cfg.mt32 && next->audio.mt32Open(cfg.roms); runMt = cfg.mt32;
         { std::ofstream f(sv / "LEGEND.INI", std::ios::binary); f << (mtOk ? "MUSIC=MT32 2 330\r\n" : "MUSIC=MUSIC\r\n") << "SOUND=BLASTER 5 220\r\nGAMEDATA=C:\\\r\nVOCDATA=C:\\\r\nSAVEDATA=C:\\\r\n"; }
         m = std::move(next); m->onSaved = [&](const std::string&) { cloud.requestSync(); }; m->onDeleted = [&](const std::string& n) { cloud.deleted(n); }; std::string e; runLang = cfg.lang; packNew = false; LangPack pk; if (cfg.lang) { std::string n = std::string("hoboken-") + kLangCode[cfg.lang] + ".lang"; const char* bp = SDL_GetBasePath(); for (auto& d : {pth(gPref), g, pth(bp ? bp : "")}) if (!pk.ok) pk = loadLangPack(d / n); if (cfg.lang == 1) { LangPack own = openSealedPack(kLangDe, kLangDeSize, g); if (own.texts.size() > pk.texts.size()) pk = std::move(own); } }
-        packOk = pk.ok; bad = !m->boot(g, sv, e, buildLangPack(g, pth(gPref) / "lang", pk), &pk); if (bad) { m.reset(); return; } cfg.game = u8(g); saveCfg(cfg); };
+        packOk = pk.ok; m->german = pk.ok && cfg.lang == 1; bad = !m->boot(g, sv, e, buildLangPack(g, pth(gPref) / "lang", pk), &pk); if (bad) { m.reset(); return; } cfg.game = u8(g); saveCfg(cfg); };
     if (!cfg.game.empty()) start(cfg.game);
     auto pick = [&] { SDL_ShowOpenFolderDialog(picked, nullptr, win, nullptr, false); };
     auto full = [&] { cfg.full = !cfg.full; cfg.keepFull = -1; SDL_SetWindowFullscreen(win, cfg.full); saveCfg(cfg); };

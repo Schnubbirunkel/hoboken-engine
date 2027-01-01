@@ -58,6 +58,7 @@ bool Machine::boot(const fs::path& game, const fs::path& save, string& err, cons
         uint8_t* p = &cpu.mem[ld * 16 + 0x130BC]; static const uint8_t sig[] = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x2A, 0x8B, 0x46, 0x0E, 0x2B, 0x46, 0x0A};
         if (!memcmp(p, sig, sizeof sig)) { p[0] = 0xF1; p[1] = 0xFB; p[2] = 0xCB; curPatched_ = intro = true; } }
     if (pack_.ok && !lang_.empty()) { std::vector<uint8_t> x; if (FILE* q = fopen(exe.string().c_str(), "rb")) { x.resize(0x4C000); x.resize(fread(x.data(), 1, x.size(), q)); fclose(q); } initWords(x, ld); }
+    initScreens(resolve("SLH.EXE", false));
     SW(psp_, 0, 0x20CD); SW(psp_, 2, psp_ + all); SW(psp_, 0x2C, env); SW(psp_, 0x32, 20); SW(psp_, 0x34, 0x18); SW(psp_, 0x36, psp_); memset(&cpu.mem[psp_ * 16 + 0x18], 0xff, 20); cpu.mem[psp_ * 16 + 0x80] = 0; cpu.mem[psp_ * 16 + 0x81] = 13;
     for (int i = 0; i < 5; i++) { files_[i] = std::make_shared<File>(); files_[i]->dev = true; }
     dtaS_ = psp_; cpu.s[DS] = cpu.s[ES] = psp_; cpu.s[SS] = ld + H(7); cpu.w(SP) = H(8); cpu.s[CS] = ld + H(11); cpu.ip = H(10); cpu.fl = IF | 2;
@@ -79,8 +80,8 @@ void Machine::service() {
 }
 void Machine::frameTick() {
     // Publish once drawing has paused for 1 ms, or after 30 ms of continuous drawing (long fades).
-    if (vga.dirty) { vga.dirty = false; if (++dirtyMs_ < 30) return; }
-    if (dirtyMs_) { dirtyMs_ = 0; frameH = vga.height(); vga.render(picture.data(), 320, frameH); frameId++; }
+    bool hint = hintTick(); if (vga.dirty) { vga.dirty = false; if (++dirtyMs_ < 30) return; }
+    if (dirtyMs_ || hint) { dirtyMs_ = 0; frameH = vga.height(); vga.render(picture.data(), 320, frameH); drawHint(); frameId++; }
     if (curDs_ && (cpu.rd(curDs_, 0x6E40, 1) & 1)) curSeen_ = cpu.cycles;
 }
 bool Machine::cursor(Cursor& c) {
@@ -246,7 +247,7 @@ void Machine::dos() {
         fs::path fin; if (create && p.extension() == ".SAV") { fin = p; p += ".part"; } // saved games appear only once completely written
         FILE* f = p.empty() ? nullptr : fopen(p.string().c_str(), create ? "wb+" : mode & 3 ? "rb+" : "rb"); if (!f) { unk("missing file " + n); ret(false, 2); return; }
         if (intro && n.find("HOBO_01.FNT") != string::npos) { intro = false; if (skipIntro) { keys_.clear(); SW(0, 0x41A, W(0, 0x41C)); } } // the font of the game itself: the opening is over, no skipping key may reach what comes next
-        int h = 5; while (files_.count(h)) h++; files_[h] = std::make_shared<File>(); files_[h]->f = f; if (!fin.empty()) { files_[h]->part = p; files_[h]->final = fin; files_[h]->done = &onSaved; } ret(true, h); };
+        int h = 5; while (files_.count(h)) h++; files_[h] = std::make_shared<File>(); files_[h]->f = f; files_[h]->exe = up(p.filename().string()) == "SLH.EXE"; if (!fin.empty()) { files_[h]->part = p; files_[h]->final = fin; files_[h]->done = &onSaved; } ret(true, h); };
     switch (ah) {
     case 0x02: if (trace) fputc(cpu.b(2), stderr); break; case 0x09: if (trace) for (uint16_t o = dx; cpu.rd(ds, o, 1) != '$'; o++) fputc(cpu.rd(ds, o, 1), stderr); break;
     case 0x0B: cpu.b(0) = W(0, 0x41A) != W(0, 0x41C) || dosExt_ ? 255 : 0; break; case 0x0C: SW(0, 0x41A, W(0, 0x41C)); break; case 0x0D: break;
@@ -257,7 +258,7 @@ void Machine::dos() {
     case 0x2C: { cpu.cycles += 600; clockAt_ = (cpu.cycles / kClock + 1) * kClock; tm q = clock(); cpu.w(CX) = q.tm_hour << 8 | q.tm_min; cpu.w(DX) = q.tm_sec << 8 | (cpu.cycles / kClock * kClock / (kCyclesPerMs * 10) % 100); break; }
     case 0x30: cpu.w(AX) = 0x0005; cpu.w(BX) = cpu.w(CX) = 0; break; case 0x33: cpu.b(2) = 0; break; case 0x36: cpu.w(AX) = 16; cpu.w(BX) = 0x7fff; cpu.w(CX) = 512; cpu.w(DX) = 0x7fff; break;
     case 0x3C: case 0x5B: open(true, 2); break; case 0x3D: open(false, al); break; case 0x3E: if (file()) { files_.erase(bx); ret(true, al); } else ret(false, 6); break;
-    case 0x3F: { File* f = file(); if (!f) { ret(false, 6); break; } if (!f->f) { ret(true, 0); break; } std::vector<uint8_t> b(cx); size_t n = fread(b.data(), 1, cx, f->f); Mpu::fitTracks(b, n); heroPick(b, n); for (size_t i = 0; i < n; i++) cpu.wr(ds, dx + i, b[i], 1); if (cpu.frames && n > 14000 && !memcmp(b.data(), "Headquarters\0Lunch", 18)) nameBlock(ds, dx, int(n)); cpu.cycles += n / 8; ret(true, n); break; }
+    case 0x3F: { File* f = file(); if (!f) { ret(false, 6); break; } if (!f->f) { ret(true, 0); break; } std::vector<uint8_t> b(cx); long from = f->exe ? ftell(f->f) : -1; size_t n = fread(b.data(), 1, cx, f->f); Mpu::fitTracks(b, n); heroPick(b, n); screenCode(b, n, from); for (size_t i = 0; i < n; i++) cpu.wr(ds, dx + i, b[i], 1); if (cpu.frames && n > 14000 && !memcmp(b.data(), "Headquarters\0Lunch", 18)) nameBlock(ds, dx, int(n)); cpu.cycles += n / 8; ret(true, n); break; }
     case 0x40: { File* f = file(); if (!f) { ret(false, 6); break; } if (!f->f) { if (trace) for (int i = 0; i < cx; i++) fputc(cpu.rd(ds, dx + i, 1), stderr); ret(true, cx); break; } fflush(f->f); long at = ftell(f->f); fseek(f->f, at, SEEK_SET); if (!cx) { fs::path q; ret(true, 0); break; } for (int i = 0; i < cx; i++) fputc(cpu.rd(ds, dx + i, 1), f->f); fflush(f->f); fseek(f->f, 0, SEEK_CUR); ret(true, cx); break; }
     case 0x41: { fs::path p = resolve(str(ds, dx), false); std::error_code ec; if (!p.empty() && p.parent_path() == save_ && fs::remove(p, ec)) { if (onDeleted) onDeleted(p.filename().string()); ret(true, 0); } else ret(false, 2); break; }
     case 0x42: { File* f = file(); if (!f) { ret(false, 6); break; } if (!f->f) { ret(true, 0); cpu.w(DX) = 0; break; } fseek(f->f, int32_t(uint32_t(cx) << 16 | dx), al == 0 ? SEEK_SET : al == 1 ? SEEK_CUR : SEEK_END); uint32_t p = ftell(f->f); ret(true, p); cpu.w(DX) = p >> 16; break; }
@@ -275,6 +276,7 @@ void Machine::dos() {
     }
 }
 bool Machine::hle(uint8_t n) {
+    if (n == 0xF5) { if (screenLoop()) cpu.touched(); return true; }
     if (!(n == 0x16 && (cpu.b(4) & 0xEF) == 1) && !(n == 0x21 && (cpu.b(4) == 0x2A || cpu.b(4) == 0x2C)) && !(n == 0x33 && (cpu.w(AX) == 3 || (cpu.w(AX) == 0xB && !mdx_ && !mdy_) || (cpu.w(AX) == 5 && !press_[cpu.w(BX) & 1][0]) || (cpu.w(AX) == 6 && !rel_[cpu.w(BX) & 1][0])))) cpu.touched(); // only looking at keyboard, mouse and clock is waiting
    
     switch (n) {
