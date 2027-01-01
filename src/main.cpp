@@ -9,6 +9,7 @@
 #include "langpack.h"
 #include "machine.h"
 #include "scale.h"
+#include "steps.h"
 #include "update.h"
 extern const unsigned char kLangDe[]; extern const size_t kLangDeSize; // lang/de.pack, sealed
 struct Config { std::string game, roms; int mt32 = 0, full = 0, aspect = 0, filter = 0, scan = 0, music = 80, voice = 100, lang = -1; };
@@ -88,7 +89,7 @@ int main(int argc, char** argv) {
         case M_LANG: cfg.lang = (cfg.lang + d + 4) % 4; break; case M_FOLDER: pick(); break;
         case M_UPDATE: switch (upd.state()) { case Updater::Available: if (upd.canInstall()) upd.install(); else SDL_OpenURL("https://github.com/Schnubbirunkel/hoboken-engine/releases/latest"); break; case Updater::Ready: if (!m || was == i) { if (upd.relaunch()) run = false; } else armed = i; break; case Updater::Current: case Updater::Failed: upd.check(); break; default: break; } break; case M_RESTART: if (!m) break; if (was == i) { std::string g = cfg.game; start(g); menu = false; } else armed = i; break; case M_QUIT: run = false; break; } saveCfg(cfg); };
     // Game controller: sticks move the pointer, buttons act as mouse and keys.
-    SDL_Gamepad* pad = nullptr; bool padMode = false; float gx = 160, gy = 100; int padDir = 0; uint64_t dirAt = 0; bool dirSent = false; int btn = 0; int romState = 0;
+    SDL_Gamepad* pad = nullptr; bool padMode = false; float gx = 160, gy = 100; Steps padSteps(70, 420, 220), arrows(50, 400, 90); int btn = 0; int romState = 0;
     auto tap = [&](int sc, uint8_t a = 0) { if (m) { m->key(uint8_t(sc), true, a); m->key(uint8_t(sc), false); } };
     auto type = [&](const char* t) { for (; *t; t++) tap(0x56, uint8_t(*t)); };
     uint64_t last = SDL_GetTicks(), born = last; std::vector<uint32_t> px, a, b; uint32_t shown = ~0u; int lastFilter = -1; SDL_Cursor* cur = nullptr; Machine::Cursor curShape{}; int curPx = 0; bool usingCur = false;
@@ -98,7 +99,7 @@ int main(int argc, char** argv) {
         while (SDL_PollEvent(&e)) switch (e.type) {
             case SDL_EVENT_QUIT: run = false; break;
             case SDL_EVENT_GAMEPAD_ADDED: if (!pad) pad = SDL_OpenGamepad(e.gdevice.which); break;
-            case SDL_EVENT_GAMEPAD_REMOVED: if (pad && SDL_GetGamepadID(pad) == e.gdevice.which) { SDL_CloseGamepad(pad); pad = nullptr; padMode = false; padDir = 0; int n = 0; if (SDL_JoystickID* q = SDL_GetGamepads(&n)) { if (n) pad = SDL_OpenGamepad(q[0]); SDL_free(q); } } break;
+            case SDL_EVENT_GAMEPAD_REMOVED: if (pad && SDL_GetGamepadID(pad) == e.gdevice.which) { SDL_CloseGamepad(pad); pad = nullptr; padMode = false; padSteps.change(0, 0); int n = 0; if (SDL_JoystickID* q = SDL_GetGamepads(&n)) { if (n) pad = SDL_OpenGamepad(q[0]); SDL_free(q); } } break;
             case SDL_EVENT_GAMEPAD_BUTTON_DOWN: case SDL_EVENT_GAMEPAD_BUTTON_UP: {
                 bool dn = e.gbutton.down; int b = e.gbutton.button; if (dn) padMode = true;
                 if (dn && b == SDL_GAMEPAD_BUTTON_START) { menu = !menu; armed = -1; break; }
@@ -113,6 +114,9 @@ int main(int argc, char** argv) {
                 bool dn = e.key.down; if (dn && !e.key.repeat && (e.key.key == SDLK_F11 || (e.key.key == SDLK_RETURN && (e.key.mod & SDL_KMOD_ALT)))) { full(); break; }
                 if (dn && e.key.key == SDLK_F12) { menu = !menu; armed = -1; break; }
                 if (m) m->modifiers(e.key.mod & SDL_KMOD_SHIFT, e.key.mod & SDL_KMOD_CTRL, (e.key.mod & SDL_KMOD_LALT) != 0);
+                if (int bit = e.key.scancode == SDL_SCANCODE_UP ? 1 : e.key.scancode == SDL_SCANCODE_DOWN ? 2 : e.key.scancode == SDL_SCANCODE_LEFT ? 4 : e.key.scancode == SDL_SCANCODE_RIGHT ? 8 : 0; bit && !(menu && dn)) { // arrows: two together = diagonal
+                    if (e.key.repeat || (dn && (e.key.mod & SDL_KMOD_GUI))) break;
+                    if (int k = arrows.change(dn ? arrows.dir | bit : arrows.dir & ~bit, SDL_GetTicks()); k && !menu) tap(k); break; }
                 if (menu && dn) { switch (e.key.key) { case SDLK_ESCAPE: menu = false; break; case SDLK_UP: sel = (sel + M_COUNT - 1) % M_COUNT; armed = -1; break; case SDLK_DOWN: sel = (sel + 1) % M_COUNT; armed = -1; break; case SDLK_LEFT: if (sel >= M_ASPECT && sel <= M_LANG && sel != M_ROMS && sel != M_CLOUD) act(sel, -1); break; case SDLK_RIGHT: if (sel >= M_ASPECT && sel <= M_LANG && sel != M_ROMS && sel != M_CLOUD) act(sel, 1); break; case SDLK_RETURN: case SDLK_SPACE: act(sel, 1); break; } break; }
                 bool ext; SDL_Scancode sc = e.key.scancode; if (e.key.key >= SDLK_A && e.key.key <= SDLK_Z) sc = SDL_Scancode(SDL_SCANCODE_A + e.key.key - SDLK_A);
                 SDL_Keycode ch = SDL_GetKeyFromScancode(e.key.scancode, e.key.mod & (SDL_KMOD_SHIFT | SDL_KMOD_CAPS | SDL_KMOD_MODE | SDL_KMOD_RALT), false); uint8_t asc = ch > 32 && ch < 127 && !(e.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_LALT | SDL_KMOD_GUI)) ? uint8_t(ch) : 0;
@@ -134,9 +138,9 @@ int main(int argc, char** argv) {
             float x = ax(SDL_GAMEPAD_AXIS_LEFTX), y = ax(SDL_GAMEPAD_AXIS_LEFTY), x2 = ax(SDL_GAMEPAD_AXIS_RIGHTX), y2 = ax(SDL_GAMEPAD_AXIS_RIGHTY); float len = std::hypot(x, y); x *= len; y *= len; // left: fast with fine control near the centre, right: precise
             if (x || y || x2 || y2) { if (!padMode) { float cx, cy; SDL_GetMouseState(&cx, &cy); gx = (cx * scx - dst.x) * 320 / dst.w; gy = (cy * scy - dst.y) * m->frameH / dst.h; } padMode = true; gx = std::clamp(gx + (x * 230 + x2 * 60) * dt / 1000, 0.f, 319.f); gy = std::clamp(gy + (y * 230 + y2 * 60) * dt / 1000, 0.f, float(m->frameH - 1)); m->mouse(int(gx), int(gy), btn); }
             int dir = (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_UP) ? 1 : 0) | (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_DOWN) ? 2 : 0) | (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_LEFT) ? 4 : 0) | (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_RIGHT) ? 8 : 0);
-            static const uint8_t keyOf[16] = {0, 0x48, 0x50, 0, 0x4B, 0x47, 0x4F, 0, 0x4D, 0x49, 0x51, 0, 0, 0, 0, 0}; // two directions together = diagonal
-            if (dir != padDir) { if (!dir && !dirSent && keyOf[padDir]) tap(keyOf[padDir]); if (dir) dirAt = now + 70; padDir = dir; dirSent = false; } else if (dir && now >= dirAt) { if (keyOf[dir]) tap(keyOf[dir]); dirAt = now + (dirSent ? 220 : 420); dirSent = true; }
+            uint64_t t = SDL_GetTicks(); if (int k = padSteps.change(dir, t)) tap(k); if (int k = padSteps.tick(t, m->keysTaken())) tap(k);
         }
+        if (menu || !m) arrows.change(0, now); else if (int k = arrows.tick(SDL_GetTicks(), m->keysTaken())) tap(k);
         if (m && !menu) {
             m->audio.musicVol = cfg.music / 80.f; m->audio.voiceVol = cfg.voice / 100.f; m->runMs(dt); auto& x = m->audio.mix;
             if (au) { // keep about 70 ms queued: tiny speed corrections instead of gaps or growing delay

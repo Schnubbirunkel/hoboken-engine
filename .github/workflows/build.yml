@@ -33,7 +33,9 @@ jobs:
         run: |
           args=(); [ "$RUNNER_OS" = macOS ] && args=("-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 -DCMAKE_DISABLE_FIND_PACKAGE_SDL3=ON)
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DHOBOKEN_GOOGLE_ID="$GID" -DHOBOKEN_GOOGLE_SECRET="$GSEC" "${args[@]}"
-          cmake --build build --config Release --parallel 4 --target hoboken-engine cloud-test
+          cmake --build build --config Release --parallel 4 --target hoboken-engine cloud-test input-test
+      - name: Test arrow keys and music changes
+        run: 't=build/input-test; [ "$RUNNER_OS" = Windows ] && t=build/Release/input-test.exe; $t'
       - name: Test the saved-game sync
         run: |
           t=build/cloud-test; [ "$RUNNER_OS" = Windows ] && t=build/Release/cloud-test.exe

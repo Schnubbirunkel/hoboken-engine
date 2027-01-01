@@ -36,6 +36,8 @@ A complete German translation is built in: `F12` > "Language" > German, then res
 
 Packs for other languages are text files such as `hoboken-fr.lang`; drop one on the window and restart the game. The format is described in [src/langpack.h](src/langpack.h), and [tools/seal.py](tools/seal.py) seals or opens a pack.
 
+**Walking with the keyboard:** arrow keys, two together (e.g. up and right) = diagonal. The numeric keypad and Home, Page Up, End, Page Down work too.
+
 ## Controller
 
 | Input | Action |

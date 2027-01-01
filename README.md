@@ -33,6 +33,8 @@ Die App sucht beim Start und danach alle sechs Stunden auf GitHub nach einer neu
 - Cloud-Spielstände über das eigene Google Drive
 - Komplette deutsche Übersetzung eingebaut, Menü außerdem auf Englisch, Französisch und Spanisch
 
+**Laufen mit der Tastatur:** Pfeiltasten, zwei zusammen gedrückt (z. B. hoch und rechts) = diagonal. Der Ziffernblock und Pos1, Bild auf, Ende, Bild ab gehen ebenso.
+
 ## Controller
 
 | Eingabe | Wirkung |

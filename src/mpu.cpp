@@ -2,6 +2,8 @@
 #include <algorithm>
 void Mpu::reset() { for (auto& t : t_) t = Track{}; in_.clear(); ask_.clear(); buf_.clear(); cur_ = -1; play_ = cond_ = toHost_ = uart_ = false; cmd_ = -1; wsd_ = 0; mask_ = 0; tempo_ = 100; rel_ = 0x40; base_ = 120; acc_ = 0; hostAcc_ = 0; std::fill(played_, played_ + 8, 0); }
 uint8_t Mpu::read() { if (in_.empty()) return 0xFE; uint8_t v = in_.front(); in_.pop_front(); irq = !in_.empty(); return v; }
+// Stopping or starting withdraws what the host has not read yet. Otherwise a request or end mark of the old piece is taken for one of the new piece.
+void Mpu::withdraw() { in_.erase(std::remove_if(in_.begin(), in_.end(), [](uint8_t v) { return (v >= 0xF0 && v <= 0xF9) || v == 0xFC; }), in_.end()); ask_.clear(); cur_ = -1; buf_.clear(); }
 void Mpu::write(int port, uint8_t v) {
     if (port & 1) { if (uart_ && v != 0xFF) return; in_.push_front(0xFE); irq = true; command(v); return; }   // acknowledge comes before queued requests
     if (uart_) { midi.push_back(v); return; }
@@ -18,8 +20,8 @@ void Mpu::command(uint8_t c) {
     if (c == 0xFF) { bool had = play_; reset(); if (had) notesOff(); in_.assign(1, 0xFE); irq = true; return; }
     if (c == 0x3F) { reset(); uart_ = true; in_.assign(1, 0xFE); irq = true; return; }
     if (c < 0x30) { // transport: bits 0-1 MIDI realtime, bits 2-3 play
-        if ((c & 0x0C) == 0x04) { if (play_) { play_ = false; notesOff(); } ask_.clear(); cur_ = -1; buf_.clear(); }
-        if ((c & 0x0C) == 0x08) { play_ = true; acc_ = 0; ask_.clear(); cur_ = -1; buf_.clear(); for (int i = 0; i < 8; i++) { bool on = mask_ >> i & 1; t_[i] = Track{}; t_[i].on = on; if (on) request(i); } t_[8] = Track{}; if (cond_) { t_[8].on = true; request(8); } }
+        if ((c & 0x0C) == 0x04) { if (play_) { play_ = false; notesOff(); } withdraw(); }
+        if ((c & 0x0C) == 0x08) { play_ = true; acc_ = 0; withdraw(); for (int i = 0; i < 8; i++) { bool on = mask_ >> i & 1; t_[i] = Track{}; t_[i].on = on; if (on) request(i); } t_[8] = Track{}; if (cond_) { t_[8].on = true; request(8); } }
         return; }
     if (c >= 0xA0 && c <= 0xA7) { push(uint8_t(std::min(255, t_[c & 7].count > 0 ? t_[c & 7].count : 0))); return; }
     if (c >= 0xC2 && c <= 0xC8) { base_ = 48 + (c - 0xC2) * 24; return; }

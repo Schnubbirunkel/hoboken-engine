@@ -35,6 +35,7 @@ public:
     bool finished() const { return done_; }
     std::string status() const;
     void key(uint8_t scan, bool down, uint8_t ascii = 0);  // ascii: character from the host keyboard layout
+    bool keysTaken() { return keys_.empty() && cpu.rd(0, 0x41A, 2) == cpu.rd(0, 0x41C, 2); } // the game has read everything typed so far
     void modifiers(bool shift, bool ctrl, bool alt) { shift_ = (shift_ & ~15) | (shift ? 2 : 0) | (ctrl ? 4 : 0) | (alt ? 8 : 0); cpu.mem[0x417] = shift_; }
     void mouse(int x, int y, int buttons);              // game pixels, bit0 left, bit1 right
     bool trace = false; std::map<std::string, int> unknown;
