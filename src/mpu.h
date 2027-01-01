@@ -1,4 +1,5 @@
 #pragma once
+#include <cstddef>
 #include <cstdint>
 #include <deque>
 #include <vector>
@@ -13,7 +14,7 @@ public:
     std::vector<uint8_t> unknown;
     // Three pieces of the game (the marketplaces among them) have more tracks than the interface can time, so the game never started them.
     // Drops empty tracks and joins the tempo track with the first one; returns false and leaves the file alone if that is not enough.
-    static bool fitTracks(std::vector<uint8_t>& midi, size_t size);
+    static bool fitTracks(std::vector<uint8_t>& midi, std::size_t size);
 private:
     struct Track { bool on = false, wait = false, full = false, end = false; int count = 0; uint8_t run = 0; std::vector<uint8_t> ev; } t_[9]; // [8] = conductor
     std::deque<uint8_t> in_; std::deque<int> ask_; int cur_ = -1; std::vector<uint8_t> buf_; bool uart_ = false, play_ = false, cond_ = false, toHost_ = false; int cmd_ = -1, wsd_ = 0; uint8_t mask_ = 0, run_ = 0, tempo_ = 100, rel_ = 0x40; int base_ = 120, hostRate_ = 60; double acc_ = 0; int hostAcc_ = 0; int played_[8] = {};
