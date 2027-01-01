@@ -10,6 +10,14 @@
       "help": "The folder of your installed copy, for example from an unpacked archive. It is only read, never changed.",
       "formats": [{ "type": "folder" }],
       "check": { "file": "SLH.EXE" }
+    },
+    {
+      "id": "mt32roms",
+      "label": "Your Roland MT-32 or CM-32L ROM folder",
+      "help": "Only for MT-32 music: the folder with your own control and PCM ROM. Then set Music device to Roland MT-32. Without it the game plays AdLib music.",
+      "role": "other",
+      "optional": true,
+      "formats": [{ "type": "folder" }]
     }
   ],
   "start": {
@@ -17,5 +25,94 @@
     "args": ["--no-update", "{input:game}"],
     "opens": "game"
   },
-  "saves": ["{data}/saves"]
+  "saves": ["{data}/saves"],
+  "config": [
+    {
+      "format": "ini",
+      "file": [{ "path": "{data}/settings.ini" }],
+      "always": { "mt32roms": "{input:mt32roms}" }
+    }
+  ],
+  "settings": [
+    {
+      "id": "fullscreen", "label": "Fullscreen", "group": "Picture",
+      "help": "Big Picture mode always starts fullscreen.",
+      "choices": [
+        { "label": "Off", "set": { "fullscreen": "0" } },
+        { "label": "On", "set": { "fullscreen": "1" } }
+      ],
+      "defaults": { "fullscreen": "0" }
+    },
+    {
+      "id": "aspect", "label": "Aspect ratio", "group": "Picture",
+      "help": "4:3 is the shape on an original monitor.",
+      "choices": [
+        { "label": "4:3 (original)", "set": { "aspect": "0" } },
+        { "label": "Pixel perfect (16:10)", "set": { "aspect": "1" } },
+        { "label": "Stretch", "set": { "aspect": "2" } }
+      ],
+      "defaults": { "aspect": "0" }
+    },
+    {
+      "id": "filter", "label": "Graphics filter", "group": "Picture",
+      "choices": [
+        { "label": "Sharp", "set": { "filter": "0" } },
+        { "label": "Soft", "set": { "filter": "1" } },
+        { "label": "Smoothed edges", "set": { "filter": "2" } }
+      ],
+      "defaults": { "filter": "0" }
+    },
+    {
+      "id": "scanlines", "label": "Scanlines", "group": "Picture",
+      "choices": [
+        { "label": "Off", "set": { "scanlines": "0" } },
+        { "label": "On", "set": { "scanlines": "1" } }
+      ],
+      "defaults": { "scanlines": "0" }
+    },
+    {
+      "id": "device", "label": "Music device", "group": "Sound",
+      "help": "Roland MT-32 needs your own ROM files. Without them the game keeps using AdLib.",
+      "choices": [
+        { "label": "AdLib", "set": { "mt32": "0" } },
+        { "label": "Roland MT-32", "set": { "mt32": "1" } }
+      ],
+      "defaults": { "mt32": "0" }
+    },
+    {
+      "id": "music", "label": "Music volume", "group": "Sound",
+      "slider": { "key": "music", "min": 0, "max": 100, "step": 10, "format": "%.0f" },
+      "defaults": { "music": "80" }
+    },
+    {
+      "id": "voice", "label": "Voice & effects", "group": "Sound",
+      "slider": { "key": "voice", "min": 0, "max": 100, "step": 10, "format": "%.0f" },
+      "defaults": { "voice": "100" }
+    },
+    {
+      "id": "lang", "label": "Language", "group": "Language",
+      "help": "English and German are built in. French and Spanish need a language pack for the game's own texts.",
+      "choices": [
+        { "label": "Your system's language", "set": { "lang": "-1" } },
+        { "label": "English", "set": { "lang": "0" } },
+        { "label": "Deutsch", "set": { "lang": "1" } },
+        { "label": "Français", "set": { "lang": "2" } },
+        { "label": "Español", "set": { "lang": "3" } }
+      ],
+      "defaults": { "lang": "-1" }
+    }
+  ],
+  "folders": {
+    "saves": [{ "path": "{data}/saves" }],
+    "logs": [{ "path": "{data}" }],
+    "data": [{ "path": "{data}" }]
+  },
+  "actions": [
+    { "id": "saves", "label": "Open Saved Games", "open": "saves" },
+    { "id": "data", "label": "Open Data Folder", "help": "Settings, hoboken.log and your own language packs (.lang).", "open": "data" }
+  ],
+  "system": {
+    "linux": { "glibc": "2.35" },
+    "macos": { "version": "11" }
+  }
 }
