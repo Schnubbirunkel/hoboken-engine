@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(hoboken-engine VERSION 0.4.0 LANGUAGES C CXX)
+project(hoboken-engine VERSION 0.5.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
@@ -34,7 +34,14 @@ add_subdirectory(${MUNT_DIR}/mt32emu ${CMAKE_BINARY_DIR}/mt32emu EXCLUDE_FROM_AL
 set(HOBOKEN_GOOGLE_ID "" CACHE STRING "Google OAuth client id")
 set(HOBOKEN_GOOGLE_SECRET "" CACHE STRING "Google OAuth client secret")
 find_package(Threads REQUIRED)
-add_executable(hoboken-engine WIN32 src/main.cpp src/cpu.cpp src/vga.cpp src/machine.cpp src/audio.cpp src/dcl.cpp src/langpack.cpp src/cloud.cpp src/mpu.cpp src/net.cpp src/update.cpp
+# The sealed German translation becomes part of the program.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/lang/de.pack)
+file(READ lang/de.pack LANG_DE HEX)
+string(REGEX REPLACE "(................................)" "\\1\n" LANG_DE "${LANG_DE}")
+string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," LANG_DE "${LANG_DE}")
+file(WRITE ${CMAKE_BINARY_DIR}/lang_de.cpp.new "#include <cstddef>\nextern const unsigned char kLangDe[]; extern const size_t kLangDeSize;\nconst unsigned char kLangDe[] = {\n${LANG_DE}};\nconst size_t kLangDeSize = sizeof kLangDe;\n")
+configure_file(${CMAKE_BINARY_DIR}/lang_de.cpp.new ${CMAKE_BINARY_DIR}/lang_de.cpp COPYONLY)
+add_executable(hoboken-engine WIN32 src/main.cpp src/cpu.cpp src/vga.cpp src/machine.cpp src/audio.cpp src/dcl.cpp src/langpack.cpp src/cloud.cpp src/mpu.cpp src/net.cpp src/update.cpp ${CMAKE_BINARY_DIR}/lang_de.cpp
   ${YMFM_DIR}/src/ymfm_opl.cpp ${YMFM_DIR}/src/ymfm_adpcm.cpp ${YMFM_DIR}/src/ymfm_pcm.cpp)
 target_include_directories(hoboken-engine PRIVATE ${YMFM_DIR}/src)
 target_link_libraries(hoboken-engine PRIVATE mt32emu Threads::Threads)

@@ -276,11 +276,14 @@ uint16_t Machine::romText(const string& s) {
 }
 uint16_t Machine::ringText(const string& s) { size_t n = std::min<size_t>(s.size(), 200); if (ring_ + n + 1 > 0xEFE0) ring_ = 0xE000; uint16_t o = ring_; memcpy(&cpu.mem[0xF1000 + o], s.data(), n); cpu.mem[0xF1000 + o + n] = 0; ring_ += uint16_t(n + 1); return o; }
 void Machine::initWords(const std::vector<uint8_t>& x, uint16_t ld) {
-    if (x.size() < 0x4B000) return; const uint32_t dg = 0x44C70, hdr = 0x7200; dg_ = uint16_t(ld + (dg - hdr) / 16);
+    if (x.size() < 0x4BF00) return; const uint32_t dg = 0x44C70, hdr = 0x7200; dg_ = uint16_t(ld + (dg - hdr) / 16);
     uint32_t po = ld * 16 + 0x3B82 - 0x1220; static const uint8_t sig[] = {0x55, 0x8B, 0xEC, 0x81, 0xEC, 0xB8, 0x00, 0x57, 0x56, 0x2B, 0xC0}; if (memcmp(&cpu.mem[po], sig, sizeof sig)) return;
-    for (uint32_t a = 0x46D00; a < 0x4B000;) { size_t n = strnlen(reinterpret_cast<const char*>(&x[a]), 200); string s(reinterpret_cast<const char*>(&x[a]), n);
-        if (n) { char k[12]; snprintf(k, 12, "@%x", a); auto i = pack_.strings.find(k); if (i == pack_.strings.end()) i = pack_.strings.find(s); if (i != pack_.strings.end()) if (uint16_t o = romText(i->second)) words_[a - hdr + ld * 16u] = o; }
-        a += uint32_t(n) + 1; }
+    auto put1 = [&](uint32_t a, const string& en, const string& t) { // "\x01" parts the wording for "in" from the one for "on"
+        size_t alt = t.find('\x01'), c = en.find("%c"); uint32_t at = a - hdr + ld * 16u; uint16_t o = romText(t.substr(0, alt)); if (!o) return; words_[at] = o;
+        if (alt != string::npos && c != string::npos) onWords_[at] = {romText(t.substr(alt + 1)), uint16_t(4 + 4 * std::count(en.begin(), en.begin() + long(c), '%'))}; };
+    for (uint32_t a = 0x44CB4; a < 0x4BF00;) { uint32_t e = a; while (e < 0x4BF00 && x[e]) e++; uint32_t b = e; while (b > a && ((x[b - 1] >= 32 && x[b - 1] < 127) || (x[b - 1] >= 9 && x[b - 1] <= 11) || x[b - 1] == 20)) b--;
+        if (b < e) { char k[12]; snprintf(k, 12, "@%x", b); string en(reinterpret_cast<const char*>(&x[b]), e - b); if (!pack_.verbs.count(k)) { auto i = pack_.strings.find(en); if (i != pack_.strings.end()) put1(b, en, i->second); } } a = e + 1; }
+    for (auto& i : pack_.strings) if (i.first[0] == '@' && i.first.size() == 6) { uint32_t a = uint32_t(strtoul(i.first.c_str() + 1, nullptr, 16)); if (a >= 0x44CB4 && a < 0x4BF00) put1(a, string(reinterpret_cast<const char*>(&x[a]), strnlen(reinterpret_cast<const char*>(&x[a]), 200)), i.second); }
     // print_obj(flags, object, verb): fetch the name with the game's own functions, then build the German phrase
     auto seg = [&](uint16_t s) { return uint16_t(s - 0x122 + ld); }; std::vector<uint8_t> c = {0x55, 0x8B, 0xEC};
     auto put = [&](std::initializer_list<int> l) { for (int v : l) c.push_back(uint8_t(v)); }; auto call = [&](uint16_t s, uint16_t o) { s = seg(s); put({0x9A, o & 255, o >> 8, s & 255, s >> 8}); };
@@ -290,20 +293,38 @@ void Machine::initWords(const std::vector<uint8_t>& x, uint16_t ld) {
 }
 void Machine::nameBlock(uint16_t s, uint16_t o, int n) {
     names_ = s; uint32_t base = Cpu::lin(s, o);
-    for (int p = 0; p < n;) { string t(reinterpret_cast<const char*>(&cpu.mem[base + p])); auto i = pack_.objects.find(t); if (i != pack_.objects.end()) if (uint16_t a = romText(german::name(i->second, german::Bare, german::Nom))) words_[base + p] = a; p += int(t.size()) + 1; }
+    for (int p = 0; p < n;) { string t(reinterpret_cast<const char*>(&cpu.mem[base + p])); auto i = pack_.objects.find(t); if (i != pack_.objects.end()) if (uint16_t a = romText(german::name(i->second, german::Bare, german::Nom))) { words_[base + p] = a; nameOf_[a] = i->second; } p += int(t.size()) + 1; }
+}
+int Machine::argBytes(uint16_t ip, uint16_t cs) {
+    static const uint8_t back0[] = {0x2E, 0xC6, 0x06, 0xE1, 0x39, 0xFF}; // called through the overlay manager: the real return address is on its own stack
+    if (!memcmp(&cpu.mem[Cpu::lin(cs, ip)], back0, sizeof back0)) { uint16_t o = W(cs, 0x3952), g = W(cs, 0x3954), mgr = cs; if (o < 10) return 4; ip = W(g, uint16_t(o - 10)); cs = W(g, uint16_t(o - 8)); const uint8_t* at = &cpu.mem[Cpu::lin(cs, uint16_t(ip - 5))]; if (at[0] != 0x9A) return 4; at = &cpu.mem[Cpu::lin(uint16_t(at[3] | at[4] << 8), uint16_t(at[1] | at[2] << 8))]; if (at[0] != 0x9A || (at[3] | at[4] << 8) != mgr) return 4; } // pushed out of memory meanwhile: only the first argument is certain
+    auto back = [&](int n) { return cpu.mem[Cpu::lin(cs, uint16_t(ip - n))]; }; // a near call has no segment on the stack, then this is no return address
+    if (back(5) != 0x9A && !(back(3) == 0xE8 && back(4) == 0x0E) && !(back(4) == 0xFF && (back(3) & 0x38) == 0x18) && !(back(3) == 0xFF && (back(2) & 0x38) == 0x18)) return 0;
+    for (int n = 0; n < 12; n++) { const uint8_t* c = &cpu.mem[Cpu::lin(cs, ip)];
+        if (c[0] == 0x83 && c[1] == 0xC4) return c[2]; if (c[0] == 0x81 && c[1] == 0xC4) return c[2] | c[3] << 8;
+        if (c[0] >= 0x58 && c[0] <= 0x5B) { int m = 0; while (c[m] >= 0x58 && c[m] <= 0x5B) m++; return m * 2; }
+        if (c[0] == 0xEB) ip = uint16_t(ip + 2 + int8_t(c[1])); else if (c[0] == 0xE9) ip = uint16_t(ip + 3 + (c[1] | c[2] << 8));
+        else if (c[0] == 0x89 || c[0] == 0x8B || c[0] == 0xC7 || c[0] == 0x0B || c[0] == 0x3D || (c[0] & 0xF8) == 0xB8) { int md = c[1] >> 6, rm = c[1] & 7; ip = uint16_t(ip + ((c[0] & 0xF8) == 0xB8 || c[0] == 0x3D ? 3 : 2 + (md == 1 ? 1 : md == 2 || (md == 0 && rm == 6) ? 2 : 0) + (c[0] == 0xC7 ? 2 : 0))); if (c[0] == 0x8B && c[1] == 0xE5) break; }
+        else break; }
+    if (cs == uint16_t(dg_ - (0x44C70 - 0x7200) / 16 + 0x7E8)) return 0; // inside the C library what follows is its own business
+    auto isPush = [&](int n) { return back(n) == 0xFF && (back(n - 1) & 0x38) == 0x30; }; uint8_t q = back(6); // no "add sp": there are arguments only if something was pushed right before
+    return (q & 0xF8) == 0x50 || (q & 0xE7) == 6 || isPush(7) || isPush(8) || isPush(9) ? 28 : 0;
 }
 void Machine::enterFrame() { // far pointers to known words among the arguments -> their translation
     uint16_t bp = cpu.w(BP), ss = cpu.s[SS]; if (bp > 0xFFC0) return; const uint8_t* p = &cpu.mem[Cpu::lin(ss, bp)];
-    for (int k = 6; k < 34; k += 2) { uint16_t g = p[k + 2] | p[k + 3] << 8; if (!g || (g != dg_ && g != names_)) continue; auto i = words_.find(Cpu::lin(g, p[k] | p[k + 1] << 8)); if (i != words_.end()) { SW(ss, bp + k, i->second); SW(ss, bp + k + 2, 0xF100); } }
+    { const uint8_t* c = &cpu.mem[Cpu::lin(cpu.s[CS], cpu.ip)]; uint16_t low = bp; if (c[0] == 0x83 && c[1] == 0xEC) { low -= c[2]; c += 3; } else if (c[0] == 0x81 && c[1] == 0xEC) { low -= c[2] | c[3] << 8; c += 4; } while (*c == 0x56 || *c == 0x57 || *c == 0x1E) { low -= 2; c++; } frameLow_[bp] = low; }
+    uint16_t up = p[0] | p[1] << 8; int room = up > bp && frameLow_[up] && frameLow_[up] <= up ? std::max(0, frameLow_[up] - bp) : 34; // local variables of the caller start here
+    int end = -1; // the arguments end where the caller's "add sp, n" says; what lies behind belongs to the caller
+    for (int k = 6; k < 34 && (end < 0 || k + 2 < end); k += 2) { uint16_t g = p[k + 2] | p[k + 3] << 8; if (!g || (g != dg_ && g != names_)) continue; auto i = words_.find(Cpu::lin(g, p[k] | p[k + 1] << 8)); if (i != words_.end()) { if (end < 0) { end = 6 + argBytes(p[2] | p[3] << 8, p[4] | p[5] << 8); if (end > room) end = room; if (k + 2 >= end) break; } uint16_t to = i->second; if (!onWords_.empty()) { auto q = onWords_.find(i->first); if (q != onWords_.end() && (W(ss, bp + k + q->second.second) & 0xff) == 'o') to = q->second.first; } SW(ss, bp + k, to); SW(ss, bp + k + 2, 0xF100); } }
 }
 string Machine::printObject() {
     uint16_t bp = cpu.w(BP), ss = cpu.s[SS], flags = W(ss, bp + 6), obj = W(ss, bp + 8); bool verb = flags & 0x40, cap = flags & 0x10; int mode = flags & 7;
     auto cstr = [&](uint16_t g, uint16_t o) { string r; while (r.size() < 150) { uint8_t c = cpu.rd(g, o++, 1); if (!c) break; r += char(c); } return r; };
-    uint32_t na = Cpu::lin(cpu.w(DX), cpu.w(AX)); string en = cstr(cpu.w(DX), cpu.w(AX)), entry; (void)na; auto it = pack_.objects.find(en); entry = it != pack_.objects.end() ? it->second : "- " + en;
+    uint32_t na = Cpu::lin(cpu.w(DX), cpu.w(AX)); string en = cstr(cpu.w(DX), cpu.w(AX)), entry; (void)na; auto it = pack_.objects.find(en); if (cpu.w(DX) == 0xF100 && nameOf_.count(cpu.w(AX))) entry = nameOf_[cpu.w(AX)]; else entry = it != pack_.objects.end() ? it->second : "- " + en;
     auto who = [&](uint16_t ptr, uint16_t off) { return W(W(dg_, ptr), off) == obj; }; bool you = who(0x78B0, 0x21F8) || who(0x78B2, 0x21FA); char g = entry.size() > 1 && entry[1] == ' ' ? entry[0] : '-';
     string r; bool nom = verb || cap; if (mode >= german::Subject) r = langEncode(german::pronoun(g, mode, you)); else if (mode) r = german::name(entry, mode, nom ? german::Nom : german::Acc);
-    if (verb) { uint16_t o = W(ss, bp + 10), s = W(ss, bp + 12); string v = s ? cstr(s, o) : ""; if (!v.empty()) { auto q = pack_.verbs.find(v); if (q != pack_.verbs.end()) { const string& f = q->second; size_t a = f.find('|'), b = f.find('|', a + 1); v = you ? f.substr(0, a) : g == 'p' ? f.substr(b + 1) : f.substr(a + 1, b - a - 1); } r += (r.empty() ? "" : " ") + v; } }
-    if (r.empty()) return r; if (cap) { static const char lo[] = "{|}", up[] = "^`@"; if (const char* k = strchr(lo, r[0])) r[0] = up[k - lo]; else r[0] = char(toupper(uint8_t(r[0]))); } else r = " " + r;
+    if (verb) { uint16_t o = W(ss, bp + 10), s = W(ss, bp + 12); string v = s ? cstr(s, o) : ""; if (!v.empty()) { char k[12]; snprintf(k, 12, "@%x", 0x44C70 + o); auto q = pack_.verbs.end(); if (s == dg_) q = pack_.verbs.find(k); if (q == pack_.verbs.end()) q = pack_.verbs.find(v); if (q != pack_.verbs.end()) { const string& f = q->second; size_t a = f.find('|'), b = f.find('|', a + 1); v = you ? f.substr(0, a) : g == 'p' ? f.substr(b + 1) : f.substr(a + 1, b - a - 1); } r += (r.empty() ? "" : " ") + v; } }
+    if (r.empty()) return r; if (cap) { static const char lo[] = "{|}", up[] = "^=@"; if (const char* k = strchr(lo, r[0])) r[0] = up[k - lo]; else r[0] = char(toupper(uint8_t(r[0]))); } else r = " " + r;
     if (flags & 0x20) r += "."; return r;
 }
 // The game has just written "Open the storage cabinet" or "Put the nail in the box" to its buffer.

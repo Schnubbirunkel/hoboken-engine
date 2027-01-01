@@ -31,7 +31,7 @@ Die App sucht beim Start und danach alle sechs Stunden auf GitHub nach einer neu
 - AdLib-Musik oder Roland MT-32, Lautstärke für Musik und Stimmen getrennt
 - Controller
 - Cloud-Spielstände über das eigene Google Drive
-- Menü auf Deutsch, Englisch, Französisch und Spanisch, Spieltexte über Sprachpakete
+- Komplette deutsche Übersetzung eingebaut, Menü außerdem auf Englisch, Französisch und Spanisch
 
 ## Controller
 
@@ -50,9 +50,13 @@ Die App sucht beim Start und danach alle sechs Stunden auf GitHub nach einer neu
 
 Wähle „Musikgerät: Roland MT-32“ und den Ordner mit deinen eigenen ROM-Dateien eines MT-32 oder CM-32L (Control- und PCM-ROM). Sie sind geschützt und nicht enthalten. Ohne sie läuft die Musik weiter über AdLib.
 
-## Spieltexte übersetzen
+## Deutsche Übersetzung
 
-Die Engine kann die Texte des Spiels austauschen und ergänzt Umlaute in seinen Schriften. Ein Sprachpaket ist eine Textdatei wie `hoboken-de.lang`: ins Fenster ziehen, Spiel neu starten. Das Format steht in [src/langpack.h](src/langpack.h). Sprachpakete liegen nicht in diesem Repo, weil sie auf den Originaltexten beruhen.
+Mit `F12` > „Sprache“ > Deutsch und einem Neustart des Spiels sind die Spieltexte deutsch, mit Umlauten, Artikeln und Fällen. Die Namen der Helden und Gegner sowie Knöpfe, die im Original Bilder sind (SYSTEM, HERO, DONE …), bleiben englisch.
+
+Die Übersetzung liegt verschlüsselt in [lang/de.pack](lang/de.pack). Der Schlüssel wird aus der Datei `HOBOSTR.DAT` deiner eigenen Spielkopie berechnet. Ohne das Spiel lässt sie sich weder lesen noch laden.
+
+Eigene Sprachpakete sind Textdateien wie `hoboken-fr.lang`: ins Fenster ziehen, Spiel neu starten. Das Format steht in [src/langpack.h](src/langpack.h), [tools/seal.py](tools/seal.py) ver- und entschlüsselt sie.
 
 ## Cloud-Spielstände
 
@@ -66,7 +70,7 @@ Das Spiel hat keine Skriptdateien, seine Logik steckt als Maschinencode in `SLH.
 
 ## Stand
 
-Früher Prototyp. Getestet sind Intro, Hauptquartier, Heldenauswahl, Karte, die ersten Kampfrunden sowie Speichern und Laden. Noch nicht getestet: ein kompletter Durchlauf, der Klang des MT-32 mit echten ROMs und die Cloud gegen Googles echten Dienst.
+Früher Prototyp. Getestet sind Intro, Hauptquartier, Heldenauswahl, Karte, ein kompletter Kampf, die Gruppenübersicht, die Missionsliste sowie Speichern und Laden. Noch nicht getestet: ein kompletter Durchlauf, der Klang des MT-32 mit echten ROMs und die Cloud gegen Googles echten Dienst.
 
 ## Selbst bauen
 
