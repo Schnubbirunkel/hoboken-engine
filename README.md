@@ -79,3 +79,5 @@ Früher Prototyp. Getestet sind Intro, Hauptquartier, Heldenauswahl, Karte, ein 
 SDL3, ymfm und mt32emu lädt CMake selbst. Lizenzen: dieses Projekt MIT, SDL3 zlib, ymfm BSD-3-Clause, mt32emu (Munt) LGPL 2.1 oder neuer, siehe [THIRD-PARTY.txt](THIRD-PARTY.txt).
 
 Keine Verbindung zu den Rechteinhabern des Spiels.
+
+[Datenschutz](PRIVACY.md) · [Nutzungsbedingungen](TERMS.md)

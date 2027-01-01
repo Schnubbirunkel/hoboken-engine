@@ -62,7 +62,7 @@ Publishers need their own free OAuth client:
 1. In the [Google Cloud Console](https://console.cloud.google.com/) create a project and enable the **Google Drive API**.
 2. Set up the OAuth consent screen (audience *External*) and add the scope `https://www.googleapis.com/auth/drive.appdata`.
 3. Create an OAuth client of type **TVs and Limited Input devices**.
-4. Publish the app (*In production*). In *Testing*, sign-ins expire after seven days.
+4. On the *Branding* page enter home page, privacy policy and terms of service (here: this repository, [PRIVACY.md](PRIVACY.md), [TERMS.md](TERMS.md)), then publish the app (*In production*). In *Testing*, sign-ins expire after seven days.
 5. For releases store the values as repository secrets `HOBOKEN_GOOGLE_ID` and `HOBOKEN_GOOGLE_SECRET`. To try it locally, put a file `google-client.ini` in the settings folder:
 
        client_id=...
@@ -81,3 +81,5 @@ Early prototype. Tested: intro, headquarters, hero selection, map, first rounds 
 SDL3, ymfm and mt32emu are downloaded automatically. Licences: this project MIT, SDL3 zlib, ymfm BSD-3-Clause, mt32emu (Munt) LGPL 2.1 or later.
 
 Not affiliated with the rights holders of the game.
+
+[Privacy](PRIVACY.md) · [Terms of use](TERMS.md)
