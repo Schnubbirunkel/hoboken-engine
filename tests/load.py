@@ -28,11 +28,13 @@ def cpu(p):
 
 with tempfile.TemporaryDirectory() as d:
     with open(os.path.join(d, "SLH.EXE"), "wb") as f: f.write(exe())
-    env = dict(os.environ, HOBOKEN_NO_UPDATE="1"); t = time.time(); p = subprocess.Popen([os.path.abspath(sys.argv[1]), d], env=env)
+    env = dict(os.environ, HOBOKEN_NO_UPDATE="1", HOBOKEN_LOAD_FILE=os.path.join(d, "load.txt")); t = time.time(); p = subprocess.Popen([os.path.abspath(sys.argv[1]), d], env=env)
     try: code = p.wait(60)
     except subprocess.TimeoutExpired: p.kill(); sys.exit("::error::the program did not end")
-    wall = time.time() - t; used = cpu(p); pct = used * 100 / wall
-    print(f"::notice::{sys.platform}: {wall:.1f} s for 10 s of play, {used:.1f} s of processor time = {pct:.0f} % of one processor")
+    wall = time.time() - t; emu = "?"
+    if os.path.exists(env["HOBOKEN_LOAD_FILE"]): emu = f'{float(open(env["HOBOKEN_LOAD_FILE"]).read()):.0f}'
+    used = cpu(p); pct = used * 100 / wall
+    print(f"::notice::{sys.platform}: {wall:.1f} s for 10 s of play, {used:.1f} s of processor time = {pct:.0f} % of one processor, emulation alone {emu} %")
     if code: sys.exit(f"exit code {code}")
     if wall > 16: sys.exit("::error::too slow")
     if len(sys.argv) > 2 and pct > float(sys.argv[2]): sys.exit("::error::too much processor time")

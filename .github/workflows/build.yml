@@ -16,6 +16,12 @@ jobs:
           sudo apt-get install -yqq xvfb libasound2-dev libpulse-dev libpipewire-0.3-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev libegl1-mesa-dev libgles2-mesa-dev libdrm-dev libgbm-dev libdbus-1-dev libudev-dev >/dev/null
       - run: |
           git worktree add old 0c69663
+          $(command -v python3 || command -v python) - <<'E'
+          p='old/src/main.cpp'; s=open(p,encoding='utf-8').read()
+          s=s.replace('m->runMs(dt);','uint64_t t0 = SDL_GetTicksNS(); m->runMs(dt); gSpent += SDL_GetTicksNS() - t0; gPlayed += dt;')
+          s=s.replace('int main(int argc','static uint64_t gSpent, gPlayed;\nint main(int argc').replace('    saveCfg(cfg); m.reset();','    if (const char* q = SDL_getenv("HOBOKEN_LOAD_FILE")) std::ofstream(pth(q)) << gSpent / 1e4 / gPlayed;\n    saveCfg(cfg); m.reset();')
+          open(p,'w',encoding='utf-8').write(s)
+          E
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
           cmake --build build --config Release --parallel 4 --target hoboken-engine input-test
           cmake -S old -B oldb -DCMAKE_BUILD_TYPE=Release -DFETCHCONTENT_SOURCE_DIR_SDL3="$PWD/build/_deps/sdl3-src" -DFETCHCONTENT_SOURCE_DIR_YMFM="$PWD/build/_deps/ymfm-src" -DFETCHCONTENT_SOURCE_DIR_MUNT="$PWD/build/_deps/munt-src"

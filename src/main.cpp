@@ -92,7 +92,7 @@ int main(int argc, char** argv) {
     SDL_Gamepad* pad = nullptr; bool padMode = false; float gx = 160, gy = 100; Steps padSteps(70, 420, 220), arrows(50, 400, 90); int btn = 0; int romState = 0;
     auto tap = [&](int sc, uint8_t a = 0) { if (m) { m->key(uint8_t(sc), true, a); m->key(uint8_t(sc), false); } };
     auto type = [&](const char* t) { for (; *t; t++) tap(0x56, uint8_t(*t)); };
-    uint64_t last = SDL_GetTicks(), born = last; std::vector<uint32_t> px, a, b; uint32_t shown = ~0u; int lastFilter = -1; SDL_Cursor* cur = nullptr; Machine::Cursor curShape{}; int curPx = 0; bool usingCur = false, redraw = true; uint64_t drawn = 0, eased = 0; float load = 0;
+    uint64_t last = SDL_GetTicks(), born = last; std::vector<uint32_t> px, a, b; uint32_t shown = ~0u; int lastFilter = -1; SDL_Cursor* cur = nullptr; Machine::Cursor curShape{}; int curPx = 0; bool usingCur = false, redraw = true; uint64_t drawn = 0, eased = 0; float load = 0; uint64_t spent = 0, played = 0;
     while (run) {
         SDL_Event e; float scx = 1, scy = 1; { int ww, wh, pw, ph; SDL_GetWindowSize(win, &ww, &wh); SDL_GetCurrentRenderOutputSize(ren, &pw, &ph); if (ww && wh) { scx = float(pw) / ww; scy = float(ph) / wh; } }
         auto toGame = [&](float x, float y) { if (m) m->mouse(int((x * scx - dst.x) * 320 / dst.w), int((y * scy - dst.y) * m->frameH / dst.h), btn); };
@@ -143,6 +143,7 @@ int main(int argc, char** argv) {
         if (menu || !m) arrows.change(0, now); else if (int k = arrows.tick(SDL_GetTicks(), m->keysTaken())) tap(k);
         if (m && !menu) {
             m->audio.musicVol = cfg.music / 80.f; m->audio.voiceVol = cfg.voice / 100.f; uint64_t t0 = SDL_GetTicksNS(); m->runMs(dt); auto& x = m->audio.mix;
+            spent += SDL_GetTicksNS() - t0; played += dt;
             if (dt) { // a computer that cannot keep up gets a slower emulated processor instead of a stuttering game
                 load += (float(SDL_GetTicksNS() - t0) / (dt * 1e6f) - load) * std::min(1.f, dt / 60.f); uint32_t& c = m->cpu.cost; if (load > 0.6f && c < 4) { c++; load *= 0.6f; } else if (load < 0.15f && c > 1 && now - eased > 2000) { c--; eased = now; } if (load > 0.4f) eased = now; }
             if (au) { // keep about 70 ms queued: tiny speed corrections instead of gaps or growing delay
@@ -218,6 +219,7 @@ int main(int argc, char** argv) {
         if (!auto_.empty() && now - born > uint64_t(autoMs)) { if (SDL_Surface* q = SDL_RenderReadPixels(ren, nullptr)) { SDL_SaveBMP(q, auto_.c_str()); SDL_DestroySurface(q); } run = false; }
         SDL_RenderPresent(ren); if (dt < 7) SDL_Delay(5);
     }
+    if (const char* q = SDL_getenv("HOBOKEN_LOAD_FILE"); q && played) std::ofstream(pth(q)) << spent / 1e4 / played << "\n"; // percent of real time that the emulation took, for tests/load.py
     saveCfg(cfg); m.reset(); cloud.finish(6000); Cloud::State fin = cloud.state(); if (fin == Cloud::Syncing || fin == Cloud::Starting) { SDL_HideWindow(win); std::_Exit(0); } // never hang on a dead network
     if (pad) SDL_CloseGamepad(pad); return exitCode;
 }
