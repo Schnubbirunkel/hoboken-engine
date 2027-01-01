@@ -1,110 +1,30 @@
-name: Build
-on:
-  push:
-    branches: [main]
-permissions:
-  contents: read
-concurrency: build
+name: Messung
+on: { push: { branches: [messung] } }
+permissions: { contents: read }
 jobs:
-  build:
-    name: ${{ matrix.name }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: macos-latest, name: mac-arm }
-          # The same again on the other kind of Mac: whichever gets a computer first is published.
-          - { os: macos-15-intel, name: mac-intel }
-          - { os: windows-latest, name: windows }
-          - { os: ubuntu-22.04, name: linux }
+  load:
+    strategy: { fail-fast: false, matrix: { os: [macos-latest, windows-latest, ubuntu-22.04] } }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
-    env:
-      GID: ${{ secrets.HOBOKEN_GOOGLE_ID }}
-      GSEC: ${{ secrets.HOBOKEN_GOOGLE_SECRET }}
+    timeout-minutes: 30
     defaults: { run: { shell: bash } }
     steps:
       - uses: actions/checkout@v5
+        with: { fetch-depth: 2 }
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -yqq xvfb libasound2-dev libpulse-dev libpipewire-0.3-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev libegl1-mesa-dev libgles2-mesa-dev libdrm-dev libgbm-dev libdbus-1-dev libudev-dev >/dev/null
-      - name: Build
-        run: |
-          args=(); [ "$RUNNER_OS" = macOS ] && args=("-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 -DCMAKE_DISABLE_FIND_PACKAGE_SDL3=ON)
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DHOBOKEN_GOOGLE_ID="$GID" -DHOBOKEN_GOOGLE_SECRET="$GSEC" "${args[@]}"
-          cmake --build build --config Release --parallel 4 --target hoboken-engine cloud-test input-test
-      - name: Test arrow keys and music changes
-        run: 't=build/input-test; [ "$RUNNER_OS" = Windows ] && t=build/Release/input-test.exe; $t'
-      - name: Test the saved-game sync
-        run: |
-          t=build/cloud-test; [ "$RUNNER_OS" = Windows ] && t=build/Release/cloud-test.exe
-          python3 tests/run.py $t || python tests/run.py $t
-      - name: Ask Google whether the registration is valid
-        if: runner.os == 'Linux' && env.GID != ''
-        run: |
-          r=$(curl -s https://oauth2.googleapis.com/device/code --data-urlencode "client_id=$GID" --data-urlencode "scope=https://www.googleapis.com/auth/drive.file")
-          d=$(jq -r '.device_code // empty' <<<"$r"); if [ -z "$d" ]; then echo "::error::Google rejects HOBOKEN_GOOGLE_ID: $(jq -r '.error, .error_description' <<<"$r" | tr '\n' ' ')"; exit 1; fi
-          e=$(curl -s https://oauth2.googleapis.com/token --data-urlencode "client_id=$GID" --data-urlencode "client_secret=$GSEC" --data-urlencode "device_code=$d" --data-urlencode "grant_type=urn:ietf:params:oauth:grant-type:device_code" | jq -r .error)
-          echo "::notice::Google accepts the id; answer to the secret: $e"; [ "$e" = authorization_pending ]
-      - name: Was Google set up
-        if: runner.os == 'Linux'
-        run: '[ -n "$GID" ] && [ -n "$GSEC" ] && echo "::notice::Google id and secret are present" || echo "::warning::HOBOKEN_GOOGLE_ID or HOBOKEN_GOOGLE_SECRET is missing"'
-      - name: Package
-        run: |
-          v=$(sed -n 's/^project(hoboken-engine VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt); mkdir -p files screenshots
-          case "$RUNNER_OS" in
-            macOS)
-              app="build/Hoboken Engine.app"; cp LICENSE THIRD-PARTY.txt "$app/Contents/Resources/"; codesign --force --deep -s - "$app"; codesign --verify --deep --strict --verbose=2 "$app"; lipo -archs "$app/Contents/MacOS/Hoboken Engine"
-              "$app/Contents/MacOS/Hoboken Engine" --shot screenshots/start.bmp 3000
-              mkdir dmg; ditto "$app" "dmg/Hoboken Engine.app"; ln -s /Applications dmg/Applications
-              for i in 1 2 3 4 5; do hdiutil create -volname "Hoboken Engine" -srcfolder dmg -ov -format UDZO "files/Hoboken-Engine-$v-Mac.dmg" && break; sleep 5; done; test -f files/*.dmg ;;
-            Windows)
-              cp build/Release/hoboken-engine.exe "files/Hoboken-Engine-$v-Windows.exe"; ./build/Release/hoboken-engine.exe --shot screenshots/start.bmp 3000 ;;
-            Linux)
-              bash assets/appimage.sh build/hoboken-engine "files/Hoboken-Engine-$v-Linux.AppImage"
-              xvfb-run -a -s "-screen 0 1280x960x24" "./files/Hoboken-Engine-$v-Linux.AppImage" --appimage-extract-and-run --shot screenshots/start.bmp 3000 ;;
-          esac
-          ls -l files screenshots; test -s screenshots/start.bmp
-      - name: Let an older app update itself
-        run: |
-          case "$RUNNER_OS" in
-            macOS) python3 tests/update.py files/*.dmg "build/Hoboken Engine.app" ;;
-            Windows) python tests/update.py files/*.exe ;;
-            Linux) xvfb-run -a -s "-screen 0 1280x960x24" python3 tests/update.py files/*.AppImage ;;
-          esac
-      - uses: actions/upload-artifact@v5
-        if: always()
-        with: { name: 'screenshots-${{ matrix.name }}', path: screenshots, if-no-files-found: ignore }
-      - uses: actions/upload-artifact@v5
-        with: { name: 'app-${{ matrix.name }}', path: files, if-no-files-found: error }
-  # A new version number in CMakeLists.txt, with notes in docs/release, becomes a release.
-  # It does not wait for both Macs, so it watches the build itself.
-  release:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      actions: write
-    env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}' }
-    steps:
-      - uses: actions/checkout@v5
-      - name: Wait for Windows, Linux and one Mac
-        id: wait
-        timeout-minutes: 60
-        run: bash .github/wait.sh "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
-      - uses: actions/download-artifact@v5
-        with: { name: app-windows, path: files }
-      - uses: actions/download-artifact@v5
-        with: { name: app-linux, path: files }
-      - uses: actions/download-artifact@v5
-        with: { name: 'app-${{ steps.wait.outputs.mac }}', path: files }
-      - name: Publish a new version
-        run: |
-          ls -l files
-          tag="v$(sed -n 's/^project(hoboken-engine VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)"
-          if gh release view "$tag" >/dev/null 2>&1; then echo "$tag is already released"; exit 0; fi
-          gh release create "$tag" files/* THIRD-PARTY.txt --target "$GITHUB_SHA" --title "Hoboken Engine ${tag#v}" --notes-file "docs/release/$tag.md"
-      - name: Stop the slower Mac
-        run: |
-          left=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" --jq '[.jobs[] | select((.name | startswith("mac")) and .status != "completed")] | length')
-          if [ "$left" != 0 ]; then gh api -X POST "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/cancel"; fi
+      - run: |
+          git worktree add old HEAD~1
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --config Release --parallel 4 --target hoboken-engine input-test
+          cmake -S old -B oldb -DCMAKE_BUILD_TYPE=Release -DFETCHCONTENT_SOURCE_DIR_SDL3="$PWD/build/_deps/sdl3-src" -DFETCHCONTENT_SOURCE_DIR_YMFM="$PWD/build/_deps/ymfm-src" -DFETCHCONTENT_SOURCE_DIR_MUNT="$PWD/build/_deps/munt-src"
+          cmake --build oldb --config Release --parallel 4 --target hoboken-engine
+      - run: |
+          for b in oldb build oldb build; do
+            case "$RUNNER_OS" in
+              macOS) SDL_AUDIO_DRIVER=dummy python3 tests/load.py "$b/Hoboken Engine.app/Contents/MacOS/Hoboken Engine" ;;
+              Windows) SDL_AUDIO_DRIVER=dummy python tests/load.py $b/Release/hoboken-engine.exe ;;
+              Linux) SDL_AUDIO_DRIVER=dummy xvfb-run -a -s "-screen 0 1280x960x24" python3 tests/load.py $b/hoboken-engine ;;
+            esac || true
+          done

@@ -26,7 +26,7 @@ void Audio::oplWrite(int p, uint8_t v) {
         tr_[reg_] = v; return;
     }
     if ((reg_ & 0xF0) == 0xB0 && (v & 0x20)) oplKeyOns++;
-    opl_->chip.write_address(reg_); opl_->chip.write_data(v);
+    quiet_ = 0; opl_->chip.write_address(reg_); opl_->chip.write_data(v);
 }
 uint8_t Audio::oplStatus(uint64_t us) {
     us_ = us;
@@ -62,10 +62,11 @@ uint8_t Audio::dmaRead(int p) { uint16_t v = p == 2 ? dAddr_ : dCnt_; ff_ = !ff_
 bool Audio::tick(const uint8_t* mem) {
     bool irq = irqReq_; irqReq_ = false; frac_ += kRate / 1000.0; int n = int(frac_); frac_ -= n;
     mpu.advance(1000); auto& md = mpu.midi; if (midiLog) midiLog->insert(midiLog->end(), md.begin(), md.end());
-    if (mt_) { if (!md.empty()) mt32emu_parse_stream(mt_->c, md.data(), uint32_t(md.size())); mtBuf_.resize(size_t(n) * 2); mt32emu_render_float(mt_->c, mtBuf_.data(), uint32_t(n)); } md.clear();
+    if (mt_) { if (!md.empty()) mt32emu_parse_stream(mt_->c, md.data(), uint32_t(md.size())); mtBuf_.assign(size_t(n) * 2, 0.f); if (!md.empty() || mt32emu_is_active(mt_->c)) mt32emu_render_float(mt_->c, mtBuf_.data(), uint32_t(n)); } md.clear();
     for (int i = 0; i < n; i++) {
         opos_ += opl_->chip.sample_rate(3579545) / double(kRate);
-        while (opos_ >= 1) { ymfm::ym3812::output_data o; opl_->chip.generate(&o); o0_ = o1_; o1_ = o.data[0] / 32768.f; opos_ -= 1; }
+        while (opos_ >= 1) { ymfm::ym3812::output_data o; if (quiet_ < 100000) { opl_->chip.generate(&o); quiet_ = o.data[0] ? 0 : quiet_ + 1; } else o.data[0] = 0; // silent for two seconds and nobody touches it
+            o0_ = o1_; o1_ = o.data[0] / 32768.f; opos_ -= 1; }
         if (on_ && !paused_ && !dMask_) {
             dpos_ += double(rate_) / kRate;
             while (dpos_ >= 1 && on_) {
