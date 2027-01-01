@@ -1,110 +1,113 @@
 # Hoboken Engine
 
-*[English](README.en.md)*
+*[Deutsch](README.de.md)*
 
-**Superhero League of Hoboken** (Legend Entertainment, 1994) nativ auf Mac, Windows, Linux und Steam Deck, ohne DOSBox.
+A native client for **Superhero League of Hoboken** (Legend Entertainment, 1994) on macOS, Windows and Linux. No DOSBox needed.
 
-**Spieldaten sind nicht enthalten.** Du brauchst deine eigene Kopie des Spiels.
+**No game data is included.** You need your own copy of the game.
 
-<a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+<a href="https://recomplauncher.com/game/hoboken-engine"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
-![Hauptquartier](docs/game.png)
+## How it works
 
-## Herunterladen
+The game has no script files: its logic is machine code inside `SLH.EXE`. The engine loads that file from your copy and runs it on a built-in 16-bit interpreter, while graphics, sound, input and files are handled by native code. It is not a source port, and no original code is distributed.
 
-Alle Versionen liegen auf der [Release-Seite](https://github.com/Schnubbirunkel/hoboken-engine/releases/latest).
+![Headquarters](docs/game.png)
 
-- **Mac** (Apple Silicon und Intel): `.dmg` öffnen und die App in den Programme-Ordner ziehen. Beim ersten Start blockiert macOS die App: Systemeinstellungen > Datenschutz & Sicherheit > „Dennoch öffnen“.
-- **Windows**: `.exe` starten. Bei einer Warnung auf „Weitere Informationen“ und „Trotzdem ausführen“ klicken.
-- **Linux und Steam Deck**: `.AppImage` ausführbar machen und starten. Auf dem Deck als Steam-fremdes Spiel hinzufügen und das Layout „Gamepad“ wählen.
+## Download
 
-Dann den Ordner mit `SLH.EXE` auswählen oder ins Fenster ziehen. `F11` oder `Alt+Enter` schaltet das Vollbild um, `F12` öffnet die Einstellungen. Der Spielordner wird nie verändert.
+The [release page](https://github.com/Schnubbirunkel/hoboken-engine/releases/latest) has all versions.
 
-![Einstellungen](docs/settings.png)
+- **Mac** (Apple silicon and Intel): open the `.dmg` and drag the app into Applications. macOS blocks the first start: System Settings > Privacy & Security > "Open Anyway".
+- **Windows**: run the `.exe`. If there is a warning, click "More info" and "Run anyway".
+- **Linux and Steam Deck**: make the `.AppImage` executable and start it. On the Deck add it as a non-Steam game with the "Gamepad" layout.
+
+Then choose the folder that contains `SLH.EXE`, or drop it on the window. `F11` or `Alt+Enter` toggles fullscreen, `F12` opens the settings. The game folder is never changed.
+
+![Settings](docs/settings.png)
+
+Settings: aspect ratio (4:3 as on original monitors, or pixel perfect with whole-number scaling), graphics filter, scanlines, music device, volumes, cloud saves and language (English, German, French, Spanish).
 
 ## Updates
 
-Die App sucht beim Start und danach alle sechs Stunden auf GitHub nach einer neuen Version und zeigt sie oben rechts an. Unter `F12` > „Update“ lädt ein Klick sie herunter, prüft die Prüfsumme, tauscht die App aus und startet sie neu. Version 0.3.1 kann das noch nicht. RecompLauncher wird erkannt (`RECOMPLAUNCHER=1`): Dort ist der Updater aus, und Einstellungen und Spielstände liegen im Datenordner des Launchers. Bild, Ton und Sprache lassen sich direkt auf der Spielseite im Launcher einstellen. Andere Launcher, die Updates selbst verwalten, schalten das mit `--no-update` oder der Umgebungsvariable `HOBOKEN_NO_UPDATE=1` ab.
+The app looks for a new version on GitHub at start and every six hours and shows it in the top right corner. `F12` > "Update" downloads it, verifies the checksum, replaces the app and restarts it. Version 0.3.1 cannot do this yet. RecompLauncher is detected (`RECOMPLAUNCHER=1`): the updater is off there, and settings and saved games stay in the data folder of the launcher. Picture, sound and language can be set on the game's page in the launcher. Other launchers that manage updates themselves turn it off with `--no-update` or the environment variable `HOBOKEN_NO_UPDATE=1`.
 
-## Was drin ist
+## German translation and language packs
 
-- frei skalierbares Bild in 4:3 wie auf alten Monitoren oder pixelgenau, Vollbild unterhalb der Notch
-- Grafikfilter und Scanlines
-- AdLib-Musik oder Roland MT-32, Lautstärke für Musik und Stimmen getrennt
-- Controller mit frei wählbarer Belegung und einstellbaren Sticks
-- [Hilfen im Spiel](#hilfen-im-spiel): Intro überspringen, Heilhinweise, Infos zu Gegenständen, beste Ausrüstung mit einem Klick
-- Cloud-Spielstände über das eigene Google Drive
-- Komplette deutsche Übersetzung eingebaut, Menü außerdem auf Englisch, Französisch und Spanisch
+A complete German translation is built in: `F12` > "Language" > German, then restart the game. It is stored encrypted in [lang/de.pack](lang/de.pack) with a key computed from `HOBOSTR.DAT` in your own copy. Without the game it can neither be read nor loaded.
 
-**Laufen mit der Tastatur:** Pfeiltasten, zwei zusammen gedrückt (z. B. hoch und rechts) = diagonal. Der Ziffernblock und Pos1, Bild auf, Ende, Bild ab gehen ebenso.
+Packs for other languages are text files such as `hoboken-fr.lang`; drop one on the window and restart the game. The format is described in [src/langpack.h](src/langpack.h), and [tools/seal.py](tools/seal.py) seals or opens a pack.
 
-## Hilfen im Spiel
+**Walking with the keyboard:** arrow keys, two together (e.g. up and right) = diagonal. The numeric keypad and Home, Page Up, End, Page Down work too.
 
-![Lagerschrank mit „Beste Ausrüstung“ und Hinweis zum Zustand „Strahlt“](docs/heroes.png)
+## Help in the game
 
-- **Intro überspringen:** mit dem Knopf oben rechts, mit `Esc` oder mit Start am Controller.
-- **Was hilft gegen den Zustand?** Halte die Maus auf „Paranoid“, „Strahlt“ oder einen anderen Zustand. Ein Hinweis zeigt, wie der Held ihn loswird und wie gut die Chancen stehen. Das klappt auf der Heldenseite, in der Gruppen-Übersicht und in der Kantine.
-- **Beste Ausrüstung:** Am Lagerschrank gibt dieser Knopf dem gewählten Helden die stärksten Waffen und den besten Schutz aus dem Schrank. Was dadurch ersetzt wird, kommt zurück in den Schrank.
-- **Was kann der Gegenstand?** Halte die Maus kurz darauf, dann siehst du dasselbe wie über „Look“: auf der Heldenseite, am Lagerschrank, im Laden und in der Kantine.
-- **Ausrüstung weitergeben:** Das geht auch unterwegs, im Original ist es nur gut versteckt. Wähle auf der Karte „Hero“, halte den Gegenstand fest und zieh ihn auf das Porträt eines anderen Helden. Mit dem Controller: A halten und mit dem Stick ziehen.
-- **Helden schneller tauschen:** In der Kantine geht nach „Remove“ direkt „Add“. Im Original musst du erst oben auf das Porträt klicken.
+![Storage cabinet with the best gear button, and the details of an item under the mouse](docs/heroes.png)
+
+Additions to the original, and one well-hidden feature of it:
+
+- **Skip the intro:** with the button in the top right corner, with `Esc`, or with Start on a controller.
+- **What cures a condition?** Rest the mouse on "Paranoid", "Glowing" or any other condition. A hint shows how the hero gets rid of it and how good the chances are. This works on the hero page, in the party summary and in the lunch room.
+- **Best gear:** at the storage cabinet this button gives the selected hero the strongest weapons and the best armor from the cabinet. What they replace goes back into it.
+- **What does an item do?** Rest the mouse on it for a moment and you see the same text as with "Look": on the hero page, at the storage cabinet, in shops and in the lunch room.
+- **Hand gear on:** this works on the road, too, the original just hides it well. Choose "Hero" on the map, hold the item and drag it to the portrait of another hero. On a controller, hold A and drag with the stick.
+- **Swap heroes faster:** in the lunch room "Add" works right after "Remove". In the original you have to click the portrait at the top first.
 
 ## Controller
 
 ![Controller](docs/controller.png)
 
-Alles lässt sich umbelegen: `F12` (oder Select) > „Controller“. Dort bekommt jeder Knopf seine Aktion, und für die Sticks gibt es Aufgabe (Mauszeiger, Laufen, aus), Tempo, Totzone und Ansprechverhalten. Ein Druck auf einen Knopf springt zu seiner Zeile, links/rechts ändert sie. Die Voreinstellung:
+Everything can be reassigned: `F12` (or Select) > "Controller". Every button gets its action there, and the sticks have a task (pointer, walk, off), speed, dead zone and response. Pressing a button finds its row, left/right changes it. The defaults:
 
-| Eingabe | Wirkung |
+| Input | Action |
 |---|---|
-| Linker / rechter Stick | Mauszeiger, schnell / präzise |
-| A oder R2 / B oder L2 | Linksklick / Rechtsklick (Hilfe) |
+| Left stick / right stick | pointer, fast / precise |
+| A or R2 / B or L2 | left click / right click (help) |
 | X | Enter |
-| Y oder Start | Spielmenü (Speichern, Laden) |
-| Steuerkreuz | Laufen, zwei Richtungen zusammen = diagonal |
-| L1 / R1 | Bild auf / Bild ab |
-| Linken Stick drücken | schreibt Datum und Uhrzeit, praktisch als Name für Spielstände |
-| Rechten Stick drücken | Esc |
-| Select | Einstellungen |
+| Y or Start | game system menu (save, restore) |
+| D-pad | walk, two directions together = diagonal |
+| L1 / R1 | Page Up / Page Down |
+| Press left stick | type date and time, handy as a name for a saved game |
+| Press right stick | Esc |
+| Select | engine settings |
 
-Während des Intros überspringt Start den ganzen Vorspann.
+During the intro, Start skips the whole opening.
 
-Select und Start zusammen öffnen die Einstellungen immer, auch wenn kein Knopf mehr damit belegt ist.
+Select and Start together always open the settings, even if no button is assigned to them any more.
 
 ## Roland MT-32
 
-Wähle „Musikgerät: Roland MT-32“ und den Ordner mit deinen eigenen ROM-Dateien eines MT-32 oder CM-32L (Control- und PCM-ROM). Sie sind geschützt und nicht enthalten. Ohne sie läuft die Musik weiter über AdLib.
+Choose *Music device: Roland MT-32* and the folder with your own MT-32 or CM-32L ROM files (control and PCM ROM). They are copyrighted and not included. Without them the game keeps using AdLib.
 
-## Deutsche Übersetzung
+## Cloud saves
 
-Mit `F12` > „Sprache“ > Deutsch und einem Neustart des Spiels sind die Spieltexte deutsch, mit Umlauten, Artikeln und Fällen. Die Namen der Helden und Gegner sowie Knöpfe, die im Original Bilder sind (SYSTEM, HERO, DONE …), bleiben englisch.
+Players sign in with Google by entering a short code on their phone or computer. Saved games are stored in the folder "Hoboken Engine" in their own Google Drive (`drive.file`); the program sees only files it created itself. If two devices changed the same slot, both versions are kept. Requires `curl`, which is part of macOS, Windows 10+ and most Linux systems.
 
-Die Übersetzung liegt verschlüsselt in [lang/de.pack](lang/de.pack). Der Schlüssel wird aus der Datei `HOBOSTR.DAT` deiner eigenen Spielkopie berechnet. Ohne das Spiel lässt sie sich weder lesen noch laden.
+Publishers need their own free OAuth client:
 
-Eigene Sprachpakete sind Textdateien wie `hoboken-fr.lang`: ins Fenster ziehen, Spiel neu starten. Das Format steht in [src/langpack.h](src/langpack.h), [tools/seal.py](tools/seal.py) ver- und entschlüsselt sie.
+1. In the [Google Cloud Console](https://console.cloud.google.com/) create a project and enable the **Google Drive API**.
+2. Set up the OAuth consent screen (audience *External*) and add the scope `https://www.googleapis.com/auth/drive.file` (Google no longer accepts `drive.appdata` for sign-in with a code).
+3. Create an OAuth client of type **TVs and Limited Input devices**.
+4. On the *Branding* page enter home page, privacy policy and terms of service (here: this repository, [PRIVACY.md](PRIVACY.md), [TERMS.md](TERMS.md)), then publish the app (*In production*). In *Testing*, sign-ins expire after seven days.
+5. For releases store the values as repository secrets `HOBOKEN_GOOGLE_ID` and `HOBOKEN_GOOGLE_SECRET`. To try it locally, put a file `google-client.ini` in the settings folder:
 
-## Cloud-Spielstände
+       client_id=...
+       client_secret=...
 
-Man meldet sich mit Google an, indem man einen kurzen Code am Handy eingibt. Die Spielstände liegen im Ordner „Hoboken Engine“ des eigenen Google Drive. Das Programm sieht nur Dateien, die es selbst angelegt hat. Haben zwei Geräte denselben Stand geändert, bleiben beide erhalten.
+Settings folder: `~/Library/Application Support/HobokenEngine` (macOS), `%APPDATA%\HobokenEngine` (Windows), `~/.local/share/HobokenEngine` (Linux).
 
-In den fertigen Downloads ist das ab Version 0.5.1 eingerichtet. Wer selbst baut, braucht eine eigene Registrierung bei Google, siehe [Cloud saves](README.en.md#cloud-saves).
+## Status
 
-## So funktioniert es
+Playable, but not yet played through to the end. Tested: intro, headquarters, hero selection, storage cabinet, map, a complete fight, party summary, mission list, saving and restoring, MT-32 music with real ROMs, and signing in to cloud saves with a real Google account. Not yet checked: shops, conversations and later missions in the German translation.
 
-Das Spiel hat keine Skriptdateien, seine Logik steckt als Maschinencode in `SLH.EXE`. Die Engine lädt diese Datei aus deiner Kopie und führt sie auf einem eingebauten 16-Bit-Interpreter aus. Grafik, Ton, Eingabe und Dateien übernimmt nativer Code. Es ist also kein Quellcode-Port, und es wird kein Originalcode verteilt.
+**Found a bug?** Please open an [issue](https://github.com/Schnubbirunkel/hoboken-engine/issues) and attach `hoboken.log`. It records what happened when something went wrong, and it is in the settings folder (listed under [Cloud saves](#cloud-saves)).
 
-## Stand
-
-Spielbar, aber noch nicht komplett durchgespielt. Getestet sind Intro, Hauptquartier, Heldenauswahl, Lagerschrank, Karte, ein kompletter Kampf, die Gruppenübersicht, die Missionsliste, Speichern und Laden, MT-32-Musik mit echten ROMs und die Cloud-Anmeldung mit einem echten Google-Konto. Noch nicht geprüft: Läden, Gespräche und spätere Missionen in der deutschen Übersetzung.
-
-**Fehler gefunden?** Bitte als [Issue](https://github.com/Schnubbirunkel/hoboken-engine/issues) melden und die Datei `hoboken.log` anhängen. Darin steht, was bei einem Fehler passiert ist. Sie liegt im Einstellungsordner: `~/Library/Application Support/HobokenEngine` (Mac), `%APPDATA%\HobokenEngine` (Windows), `~/.local/share/HobokenEngine` (Linux).
-
-## Selbst bauen
+## Build
 
     cmake -S . -B build && cmake --build build --config Release
 
-SDL3, ymfm und mt32emu lädt CMake selbst. Lizenzen: dieses Projekt MIT, SDL3 zlib, ymfm BSD-3-Clause, mt32emu (Munt) LGPL 2.1 oder neuer, siehe [THIRD-PARTY.txt](THIRD-PARTY.txt).
+SDL3, ymfm and mt32emu are downloaded automatically. Licences: this project MIT, SDL3 zlib, ymfm BSD-3-Clause, mt32emu (Munt) LGPL 2.1 or later.
 
-Keine Verbindung zu den Rechteinhabern des Spiels.
+Not affiliated with the rights holders of the game.
 
-[Datenschutz](PRIVACY.md) · [Nutzungsbedingungen](TERMS.md)
+[Privacy](PRIVACY.md) · [Terms of use](TERMS.md)
