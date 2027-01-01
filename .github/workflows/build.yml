@@ -77,7 +77,11 @@ jobs:
               t="Hoboken-Engine-$v-Linux"; mkdir "$t"; install -m755 build/hoboken-engine "$t/"; strip "$t/hoboken-engine"; cp LICENSE THIRD-PARTY.txt assets/icon.png assets/recomplauncher.json "$t/"; tar czf "files/$t.tar.gz" "$t"; rm -r "$t"
               xvfb-run -a -s "-screen 0 1280x960x24" "./files/Hoboken-Engine-$v-Linux.AppImage" --appimage-extract-and-run --shot screenshots/start.bmp 3000 ;;
           esac
-          python3 tests/launcher.py files || python tests/launcher.py files
+          case "$RUNNER_OS" in
+            macOS) python3 tests/launcher.py files ;;
+            Windows) python tests/launcher.py files ;;
+            Linux) xvfb-run -a -s "-screen 0 1280x960x24" python3 tests/launcher.py files ;;
+          esac
           ls -l files screenshots; test -s screenshots/start.bmp
       - name: Let an older app update itself
         run: |
