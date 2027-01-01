@@ -68,6 +68,9 @@ string Machine::status() const {
     char b[256]; snprintf(b, 256, "cs:ip=%04X:%04X ss:sp=%04X:%04X ax=%04X bx=%04X cx=%04X dx=%04X mode=%02X chain4=%d psp=%04X exit=%d %s %02X", cpu.s[CS], cpu.ip, cpu.s[SS], cpu.r[SP] & 0xffff, cpu.r[AX] & 0xffff, cpu.r[BX] & 0xffff, cpu.r[CX] & 0xffff, cpu.r[DX] & 0xffff, vga.mode, vga.chain4, psp_, done_ ? exit_ : -1, cpu.fault ? cpu.fault : "", cpu.faultOp);
     return b;
 }
+// A saved game does not hold the state of a fight, and after a defeat the game forgets to clear it: "You can't rest in the middle of combat", until the program is started again.
+// The values are those that a won fight leaves behind.
+void Machine::noFight() { uint16_t d = cpu.s[SS]; for (int o : {0x2E59, 0x2E63, 0x31F4, 0x31F5, 0x31FC, 0x31FE, 0x31FF, 0x3206, 0x3209, 0x320A}) cpu.wr(d, uint16_t(o), 0, 1); cpu.wr(d, 0x3207, 1, 1); }
 string Machine::report() {
     string s = status() + "\n  files:"; for (auto& f : opened_) s += " " + f; if (!unknown.empty()) s += "\n  unknown:"; for (auto& u : unknown) s += " [" + u.first + "]"; if (!said.empty()) s += "\n  text: " + said; return s;
 }
@@ -250,7 +253,7 @@ void Machine::dos() {
         fs::path fin; if (create && p.extension() == ".SAV") { fin = p; p += ".part"; } // saved games appear only once completely written
         FILE* f = p.empty() ? nullptr : fopen(p.string().c_str(), create ? "wb+" : mode & 3 ? "rb+" : "rb"); if (!f) { unk("missing file " + n); ret(false, 2); return; }
         opened_.push_back(n); if (opened_.size() > 8) opened_.pop_front(); if (intro && n.find("HOBO_01.FNT") != string::npos) { intro = false; if (skipIntro) { keys_.clear(); SW(0, 0x41A, W(0, 0x41C)); } } // the font of the game itself: the opening is over, no skipping key may reach what comes next
-        int h = 5; while (files_.count(h)) h++; files_[h] = std::make_shared<File>(); files_[h]->f = f; files_[h]->exe = up(p.filename().string()) == "SLH.EXE"; if (!fin.empty()) { files_[h]->part = p; files_[h]->final = fin; files_[h]->done = &onSaved; } ret(true, h); };
+        int h = 5; while (files_.count(h)) h++; files_[h] = std::make_shared<File>(); files_[h]->f = f; files_[h]->exe = up(p.filename().string()) == "SLH.EXE"; files_[h]->game = !create && !(mode & 3) && (up(p.extension().string()) == ".SAV" || up(p.filename().string()) == "RESTART.DAT"); if (!fin.empty()) { files_[h]->part = p; files_[h]->final = fin; files_[h]->done = &onSaved; } ret(true, h); };
     switch (ah) {
     case 0x02: say(cpu.b(2)); break; case 0x09: { uint16_t o = dx; for (int i = 0; i < 400 && cpu.rd(ds, o, 1) != '$'; i++) say(uint8_t(cpu.rd(ds, o++, 1))); break; }
     case 0x0B: cpu.b(0) = W(0, 0x41A) != W(0, 0x41C) || dosExt_ ? 255 : 0; break; case 0x0C: SW(0, 0x41A, W(0, 0x41C)); break; case 0x0D: break;
@@ -261,7 +264,7 @@ void Machine::dos() {
     case 0x2C: { cpu.cycles += 600; clockAt_ = (cpu.cycles / kClock + 1) * kClock; tm q = clock(); cpu.w(CX) = q.tm_hour << 8 | q.tm_min; cpu.w(DX) = q.tm_sec << 8 | (cpu.cycles / kClock * kClock / (kCyclesPerMs * 10) % 100); break; }
     case 0x30: cpu.w(AX) = 0x0005; cpu.w(BX) = cpu.w(CX) = 0; break; case 0x33: cpu.b(2) = 0; break; case 0x36: cpu.w(AX) = 16; cpu.w(BX) = 0x7fff; cpu.w(CX) = 512; cpu.w(DX) = 0x7fff; break;
     case 0x3C: case 0x5B: open(true, 2); break; case 0x3D: open(false, al); break; case 0x3E: if (file()) { files_.erase(bx); ret(true, al); } else ret(false, 6); break;
-    case 0x3F: { File* f = file(); if (!f) { ret(false, 6); break; } if (!f->f) { ret(true, 0); break; } std::vector<uint8_t> b(cx); long from = f->exe ? ftell(f->f) : -1; size_t n = fread(b.data(), 1, cx, f->f); Mpu::fitTracks(b, n); heroPick(b, n); screenCode(b, n, from); for (size_t i = 0; i < n; i++) cpu.wr(ds, dx + i, b[i], 1); if (cpu.frames && n > 14000 && !memcmp(b.data(), "Headquarters\0Lunch", 18)) nameBlock(ds, dx, int(n)); cpu.cycles += n / 8; ret(true, n); break; }
+    case 0x3F: { File* f = file(); if (!f) { ret(false, 6); break; } if (!f->f) { ret(true, 0); break; } std::vector<uint8_t> b(cx); long from = f->exe ? ftell(f->f) : -1; size_t n = fread(b.data(), 1, cx, f->f); f->got += n; if (f->game && f->got > 16000) { f->game = false; noFight(); } Mpu::fitTracks(b, n); heroPick(b, n); screenCode(b, n, from); for (size_t i = 0; i < n; i++) cpu.wr(ds, dx + i, b[i], 1); if (cpu.frames && n > 14000 && !memcmp(b.data(), "Headquarters\0Lunch", 18)) nameBlock(ds, dx, int(n)); cpu.cycles += n / 8; ret(true, n); break; }
     case 0x40: { File* f = file(); if (!f) { ret(false, 6); break; } if (!f->f) { for (int i = 0; i < cx; i++) say(uint8_t(cpu.rd(ds, dx + i, 1))); ret(true, cx); break; } fflush(f->f); long at = ftell(f->f); fseek(f->f, at, SEEK_SET); if (!cx) { fs::path q; ret(true, 0); break; } for (int i = 0; i < cx; i++) fputc(cpu.rd(ds, dx + i, 1), f->f); fflush(f->f); fseek(f->f, 0, SEEK_CUR); ret(true, cx); break; }
     case 0x41: { fs::path p = resolve(str(ds, dx), false); std::error_code ec; if (!p.empty() && p.parent_path() == save_ && fs::remove(p, ec)) { if (onDeleted) onDeleted(p.filename().string()); ret(true, 0); } else ret(false, 2); break; }
     case 0x42: { File* f = file(); if (!f) { ret(false, 6); break; } if (!f->f) { ret(true, 0); cpu.w(DX) = 0; break; } fseek(f->f, int32_t(uint32_t(cx) << 16 | dx), al == 0 ? SEEK_SET : al == 1 ? SEEK_CUR : SEEK_END); uint32_t p = ftell(f->f); ret(true, p); cpu.w(DX) = p >> 16; break; }
@@ -310,14 +313,14 @@ uint16_t Machine::romText(const string& s) {
 }
 uint16_t Machine::ringText(const string& s) { cpu.touched(); size_t n = std::min<size_t>(s.size(), 200); if (ring_ + n + 1 > 0xEFE0) ring_ = 0xE000; uint16_t o = ring_; memcpy(&cpu.mem[0xF1000 + o], s.data(), n); cpu.mem[0xF1000 + o + n] = 0; ring_ += uint16_t(n + 1); return o; }
 void Machine::initWords(const std::vector<uint8_t>& x, uint16_t ld) {
-    if (x.size() < 0x4BF00) return; const uint32_t dg = 0x44C70, hdr = 0x7200; dg_ = uint16_t(ld + (dg - hdr) / 16);
+    if (x.size() < 0x4BF00) return; const uint32_t dg = 0x44C70, hdr = 0x7200; dg_ = uint16_t(ld + (dg - hdr) / 16); const uint32_t kSaveFull = 0x359aa, kSaveOver = 0x359ef; saveFull_ = kSaveFull - hdr + ld * 16u; saveOver_ = kSaveOver - hdr + ld * 16u; // the two questions of the save dialog have a segment of their own
     uint32_t po = ld * 16 + 0x3B82 - 0x1220; static const uint8_t sig[] = {0x55, 0x8B, 0xEC, 0x81, 0xEC, 0xB8, 0x00, 0x57, 0x56, 0x2B, 0xC0}; if (memcmp(&cpu.mem[po], sig, sizeof sig)) return;
     auto put1 = [&](uint32_t a, const string& en, const string& t) { // "\x01" parts the wording for "in" from the one for "on"
         size_t alt = t.find('\x01'), c = en.find("%c"); uint32_t at = a - hdr + ld * 16u; uint16_t o = romText(t.substr(0, alt)); if (!o) return; words_[at] = o;
         if (alt != string::npos && c != string::npos) onWords_[at] = {romText(t.substr(alt + 1)), uint16_t(4 + 4 * std::count(en.begin(), en.begin() + long(c), '%'))}; };
     for (uint32_t a = 0x44CB4; a < 0x4BF00;) { uint32_t e = a; while (e < 0x4BF00 && x[e]) e++; uint32_t b = e; while (b > a && ((x[b - 1] >= 32 && x[b - 1] < 127) || (x[b - 1] >= 9 && x[b - 1] <= 11) || x[b - 1] == 20)) b--;
         if (b < e) { char k[12]; snprintf(k, 12, "@%x", b); string en(reinterpret_cast<const char*>(&x[b]), e - b); if (!pack_.verbs.count(k)) { auto i = pack_.strings.find(en); if (i != pack_.strings.end()) put1(b, en, i->second); } } a = e + 1; }
-    for (auto& i : pack_.strings) if (i.first[0] == '@' && i.first.size() == 6) { uint32_t a = uint32_t(strtoul(i.first.c_str() + 1, nullptr, 16)); if (a >= 0x44CB4 && a < 0x4BF00) put1(a, string(reinterpret_cast<const char*>(&x[a]), strnlen(reinterpret_cast<const char*>(&x[a]), 200)), i.second); }
+    for (auto& i : pack_.strings) if (i.first[0] == '@' && i.first.size() == 6) { uint32_t a = uint32_t(strtoul(i.first.c_str() + 1, nullptr, 16)); if ((a >= 0x44CB4 && a < 0x4BF00) || a == kSaveFull || a == kSaveOver) put1(a, string(reinterpret_cast<const char*>(&x[a]), strnlen(reinterpret_cast<const char*>(&x[a]), 200)), i.second); }
     // print_obj(flags, object, verb): fetch the name with the game's own functions, then build the German phrase
     auto seg = [&](uint16_t s) { return uint16_t(s - 0x122 + ld); }; std::vector<uint8_t> c = {0x55, 0x8B, 0xEC};
     auto put = [&](std::initializer_list<int> l) { for (int v : l) c.push_back(uint8_t(v)); }; auto call = [&](uint16_t s, uint16_t o) { s = seg(s); put({0x9A, o & 255, o >> 8, s & 255, s >> 8}); };
@@ -360,7 +363,7 @@ void Machine::enterFrame() { // far pointers to known words among the arguments 
         bool more = false; for (size_t i = a + 1; i < f.size(); i++) more |= isalpha(uint8_t(f[i])) != 0; if (!more || strchr(".!?\"", f.back())) { dot_ = 0; break; }
         char* n = reinterpret_cast<char*>(&cpu.mem[0xF1000 + dot_]); n[strlen(n) - 1] = 0; dot_ = 0; uint16_t o = ringText(f + "."); SW(ss, bp + 6, o); SW(ss, bp + 8, 0xF100); break; }
     int end = -1; // the arguments end where the caller's "add sp, n" says; what lies behind belongs to the caller
-    for (int k = 6; k < 64 && (k < 34 || k < room) && (end < 0 || k + 2 < end); k += 2) { uint16_t g = p[k + 2] | p[k + 3] << 8; if (!g || (g != dg_ && g != names_)) continue; auto i = words_.find(Cpu::lin(g, p[k] | p[k + 1] << 8)); if (i != words_.end()) { if (end < 0) { end = 6 + argBytes(p[2] | p[3] << 8, p[4] | p[5] << 8); if (end > room) end = room; if (k + 2 >= end) break; } uint16_t to = i->second; if (!onWords_.empty()) { auto q = onWords_.find(i->first); if (q != onWords_.end() && (W(ss, bp + k + q->second.second) & 0xff) == 'o') to = q->second.first; } SW(ss, bp + k, to); SW(ss, bp + k + 2, 0xF100); } }
+    for (int k = 6; k < 64 && (k < 34 || k < room) && (end < 0 || k + 2 < end); k += 2) { uint16_t g = p[k + 2] | p[k + 3] << 8; if (!g) continue; uint32_t at = Cpu::lin(g, p[k] | p[k + 1] << 8); if (g != dg_ && g != names_ && at != saveFull_ && at != saveOver_) continue; auto i = words_.find(at); if (i != words_.end()) { if (end < 0) { end = 6 + argBytes(p[2] | p[3] << 8, p[4] | p[5] << 8); if (end > room) end = room; if (k + 2 >= end) break; } uint16_t to = i->second; if (!onWords_.empty()) { auto q = onWords_.find(i->first); if (q != onWords_.end() && (W(ss, bp + k + q->second.second) & 0xff) == 'o') to = q->second.first; } SW(ss, bp + k, to); SW(ss, bp + k + 2, 0xF100); } }
 }
 string Machine::printObject() {
     uint16_t bp = cpu.w(BP), ss = cpu.s[SS], flags = W(ss, bp + 6), obj = W(ss, bp + 8); bool verb = flags & 0x40, cap = flags & 0x10; int mode = flags & 7;

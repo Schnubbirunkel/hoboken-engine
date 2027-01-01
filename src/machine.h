@@ -54,7 +54,7 @@ public:
     void frame() override { enterFrame(); }
     void copying() override;
 private:
-    struct File { FILE* f = nullptr; bool dev = false, exe = false; fs::path part, final; std::function<void(const std::string&)>* done = nullptr;
+    struct File { FILE* f = nullptr; bool dev = false, exe = false, game = false; size_t got = 0; fs::path part, final; std::function<void(const std::string&)>* done = nullptr;
         ~File() { if (f) fclose(f); if (!part.empty()) { std::error_code ec; fs::rename(part, final, ec); if (!ec && done && *done) (*done)(final.filename().string()); } } };
     fs::path game_, save_, lang_; std::map<int, std::shared_ptr<File>> files_; bool done_ = false; int exit_ = 0;
     std::deque<std::string> opened_; void say(uint8_t c) { if (trace) fputc(c, stderr); if (!intro && (c >= 32 || c == 10)) { said += char(c); if (said.size() > 400) said.erase(0, 200); } }
@@ -68,14 +68,14 @@ private:
     std::string str(uint16_t s, uint16_t o); fs::path resolve(std::string dos, bool write);
     void dos(); void mouseInt(); bool bios16(); void video(); bool dosKey(bool echo); void keyIrq(); bool dosChar_ = false; uint8_t dosExt_ = 0;
     // words built into the program: known addresses -> translated copy in the unused ROM area
-    std::vector<uint16_t> frameLow_ = std::vector<uint16_t>(65536); LangPack pack_; std::map<uint32_t, uint16_t> words_; std::map<uint32_t, std::pair<uint16_t, uint16_t>> onWords_; std::map<uint16_t, std::string> nameOf_; uint16_t dg_ = 0, names_ = 0, dot_ = 0, romAt_ = 0x1000, ring_ = 0xE000; std::map<std::string, uint16_t> rom_;
+    std::vector<uint16_t> frameLow_ = std::vector<uint16_t>(65536); LangPack pack_; std::map<uint32_t, uint16_t> words_; uint32_t saveFull_ = 0, saveOver_ = 0; std::map<uint32_t, std::pair<uint16_t, uint16_t>> onWords_; std::map<uint16_t, std::string> nameOf_; uint16_t dg_ = 0, names_ = 0, dot_ = 0, romAt_ = 0x1000, ring_ = 0xE000; std::map<std::string, uint16_t> rom_;
     uint16_t romText(const std::string& s); uint16_t ringText(const std::string& s); void initWords(const std::vector<uint8_t>& exe, uint16_t ld); void nameBlock(uint16_t seg, uint16_t off, int n); std::string printObject(); void commandLine(); void enterFrame(); int argBytes(uint16_t ip, uint16_t cs);
     bool curPatched_ = false; uint16_t curDs_ = 0; uint64_t curSeen_ = 0; int dirtyMs_ = 0; void frameTick();
     // extras.cpp: hints and the button for the best gear on the hero screens
     struct Font { std::vector<uint8_t> d; bool load(const fs::path& p); size_t at(char c) const { return size_t(10 + (d[7] == 0xff ? 128 : 0) + (d[8] == 0xff ? 128 : 0)) + size_t(uint8_t(c) - 33) * d[2] * d[6]; } int width(const std::string& s) const; template <class F> void draw(int x, int y, const std::string& s, F dot) const; };
     Font text_, caps_; bool screens_ = false, pressed_ = false; uint16_t uiBp_ = 0, uiDs_ = 0; int idle_ = 0, wantMs_ = 0, hintX_ = 0, hintY_ = 0, hintH_ = 0; std::string notice_, want_, hint_; uint64_t noticeEnd_ = 0;
     uint16_t uiData() const { return uint16_t(uiDs_ - 0x3DA7 + 0x34D3); } void initScreens(const fs::path& exe); void screenCode(std::vector<uint8_t>& b, size_t n, long from); bool screenLoop(); bool screenIdle(); bool button(bool down); int uiHero(); bool hintTick(); void drawHint();
-    uint32_t objAt(int i); int objType(int i); bool objHas(int i, int attr); std::string objName(int i); int gear(int i, int& value); bool objMove(int i, int to, int how); std::vector<int> equipBest(int hero, int box);
+    uint32_t objAt(int i); int objType(int i); void noFight(); bool objHas(int i, int attr); std::string objName(int i); int gear(int i, int& value); bool objMove(int i, int to, int how); std::vector<int> equipBest(int hero, int box);
     time_t bootTime_ = 0; int64_t clockSec_ = -1; tm clockTm_{}; tm clock();
     uint16_t allocMem(uint16_t paras, uint16_t& largest); bool resize(uint16_t seg, uint16_t paras, uint16_t& largest);
     void unk(const std::string& s) { unknown[s]++; } bool findNext(); uint32_t in8(uint16_t p); void out8(uint16_t p, uint8_t v);
