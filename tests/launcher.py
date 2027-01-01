@@ -18,7 +18,9 @@ for f in glob.glob(os.path.join(sys.argv[1], "*.zip")) + glob.glob(os.path.join(
 assert found, "no archive"
 for f in glob.glob(os.path.join(sys.argv[1], "*.AppImage")):
     work = tempfile.mkdtemp(prefix="recomp library "); subprocess.check_call([os.path.abspath(f), "--appimage-extract"], cwd=work, stdout=subprocess.DEVNULL); app = os.path.join(work, "squashfs-root")
-    check(json.load(open(os.path.join(app, "recomplauncher.json"), encoding="utf-8")), f); data = os.path.join(app, "recompdata"); home = os.path.join(work, "home"); os.mkdir(data); os.mkdir(home); shot = os.path.join(work, "shot.bmp")
+    d = json.load(open(os.path.join(app, "recomplauncher.json"), encoding="utf-8")); check(d, f); names = d["start"]["program"]
+    assert os.path.basename(f) in names, ("not named in start.program", names); assert any(os.path.isfile(os.path.join(app, n)) for n in names), ("no named program inside the AppImage", names)
+    data = os.path.join(app, "recompdata"); home = os.path.join(work, "home"); os.mkdir(data); os.mkdir(home); shot = os.path.join(work, "shot.bmp")
     tree = lambda: {os.path.join(r, n) for r, _, ns in os.walk(app) for n in ns if not r.startswith(data)}; before = tree()
     env = {k: v for k, v in os.environ.items() if k != "APPIMAGE" and not k.startswith("XDG_")}; env.update(HOME=home, APPDIR=app, RECOMPLAUNCHER="1", RECOMPLAUNCHER_DATA=data, RECOMPLAUNCHER_MODE="desktop", SDL_AUDIO_DRIVER="dummy")
     subprocess.check_call([os.path.join(app, "AppRun"), "--no-update", "--shot", shot, "2000"], cwd="/tmp", env=env, timeout=60)

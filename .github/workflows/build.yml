@@ -61,6 +61,8 @@ jobs:
       - name: Package
         run: |
           v=$(sed -n 's/^project(hoboken-engine VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt); mkdir -p files screenshots
+          # The launcher's website looks for the AppImage under its real name, which has the version in it.
+          sed "s/Hoboken-Engine-Linux.AppImage/Hoboken-Engine-$v-Linux.AppImage/" assets/recomplauncher.json > rl.json; mv rl.json assets/recomplauncher.json
           case "$RUNNER_OS" in
             macOS)
               app="build/Hoboken Engine.app"; cp LICENSE THIRD-PARTY.txt "$app/Contents/Resources/"; codesign --force --deep -s - "$app"; codesign --verify --deep --strict --verbose=2 "$app"; lipo -archs "$app/Contents/MacOS/Hoboken Engine"

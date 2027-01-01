@@ -21,7 +21,7 @@
     }
   ],
   "start": {
-    "program": ["Hoboken Engine.exe", "Hoboken Engine.app", "Hoboken-Engine-Linux.AppImage", "hoboken-engine"],
+    "program": ["Hoboken Engine.exe", "Hoboken Engine.app", "Hoboken-Engine-Linux.AppImage", "hoboken-engine", "usr/bin/hoboken-engine"],
     "args": ["--no-update", "{input:game}"],
     "opens": "game"
   },
