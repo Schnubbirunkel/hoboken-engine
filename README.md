@@ -22,7 +22,7 @@ Dann den Ordner mit `SLH.EXE` auswählen oder ins Fenster ziehen. `F11` oder `Al
 
 ## Updates
 
-Die App sucht beim Start und danach alle sechs Stunden auf GitHub nach einer neuen Version und zeigt sie oben rechts an. Unter `F12` > „Update“ lädt ein Klick sie herunter, prüft die Prüfsumme, tauscht die App aus und startet sie neu. Version 0.3.1 kann das noch nicht. Launcher, die Updates selbst verwalten, schalten das mit `--no-update` oder der Umgebungsvariable `HOBOKEN_NO_UPDATE=1` ab.
+Die App sucht beim Start und danach alle sechs Stunden auf GitHub nach einer neuen Version und zeigt sie oben rechts an. Unter `F12` > „Update“ lädt ein Klick sie herunter, prüft die Prüfsumme, tauscht die App aus und startet sie neu. Version 0.3.1 kann das noch nicht. RecompLauncher wird erkannt (`RECOMPLAUNCHER=1`): Dort ist der Updater aus, und Einstellungen und Spielstände liegen im Datenordner des Launchers. Andere Launcher, die Updates selbst verwalten, schalten das mit `--no-update` oder der Umgebungsvariable `HOBOKEN_NO_UPDATE=1` ab.
 
 ## Was drin ist
 

@@ -2,6 +2,7 @@
 #include <SDL3/SDL_main.h>
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <fstream>
 #include <mutex>
 #include "cloud.h"
@@ -13,7 +14,7 @@
 #include "steps.h"
 #include "update.h"
 extern const unsigned char kLangDe[]; extern const size_t kLangDeSize; // lang/de.pack, sealed
-struct Config { std::string game, roms; int mt32 = 0, full = 0, aspect = 0, filter = 0, scan = 0, music = 80, voice = 100, lang = -1; PadMap pad; };
+struct Config { std::string game, roms; int mt32 = 0, full = 0, keepFull = -1, aspect = 0, filter = 0, scan = 0, music = 80, voice = 100, lang = -1; PadMap pad; };
 static std::string gPref; static std::mutex gMx; static std::string gPicked; static int gHasPick = 0;
 static std::string u8(const fs::path& p) { auto s = p.u8string(); return std::string(s.begin(), s.end()); }
 static fs::path pth(const std::string& s) { return fs::u8path(s); }
@@ -23,7 +24,7 @@ static void loadCfg(Config& c) {
     c.aspect = std::clamp(c.aspect, 0, 2); c.filter = std::clamp(c.filter, 0, 2); c.music = std::clamp(c.music, 0, 100); c.voice = std::clamp(c.voice, 0, 100);
     if (c.lang < 0 || c.lang > 3) { c.lang = 0; int n = 0; if (SDL_Locale** q = SDL_GetPreferredLocales(&n)) { if (n) { std::string s = q[0]->language; c.lang = s == "de" ? 1 : s == "fr" ? 2 : s == "es" ? 3 : 0; } SDL_free(q); } }
 }
-static void saveCfg(const Config& c) { std::ofstream f(pth(gPref) / "settings.ini"); f << "game=" << c.game << "\nmt32roms=" << c.roms << "\nmt32=" << c.mt32 << "\nfullscreen=" << c.full << "\naspect=" << c.aspect << "\nfilter=" << c.filter << "\nscanlines=" << c.scan << "\nmusic=" << c.music << "\nvoice=" << c.voice << "\nlang=" << c.lang << "\n" << c.pad.save(); }
+static void saveCfg(const Config& c) { std::ofstream f(pth(gPref) / "settings.ini"); f << "game=" << c.game << "\nmt32roms=" << c.roms << "\nmt32=" << c.mt32 << "\nfullscreen=" << (c.keepFull < 0 ? c.full : c.keepFull) << "\naspect=" << c.aspect << "\nfilter=" << c.filter << "\nscanlines=" << c.scan << "\nmusic=" << c.music << "\nvoice=" << c.voice << "\nlang=" << c.lang << "\n" << c.pad.save(); }
 static void SDLCALL picked(void* kind, const char* const* l, int) { if (l && l[0]) { std::lock_guard<std::mutex> g(gMx); gPicked = l[0]; gHasPick = kind ? 2 : 1; } }
 // Accepts the folder itself or a parent (e.g. an unpacked archive or a .app bundle).
 static fs::path findGame(const fs::path& d) {
@@ -59,8 +60,10 @@ static void drawText(SDL_Renderer* r, float x, float y, float s, const char* t) 
 int main(int argc, char** argv) {
     SDL_SetAppMetadata("Hoboken Engine", HOBOKEN_VERSION, "hoboken-engine");
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD) && !SDL_Init(SDL_INIT_VIDEO)) { SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Hoboken Engine", SDL_GetError(), nullptr); return 1; }
-    char* pp = SDL_GetPrefPath(nullptr, "HobokenEngine"); gPref = pp ? pp : "./"; SDL_free(pp);
-    Config cfg; loadCfg(cfg); std::string auto_; int autoMs = 0, exitCode = 0; bool wantMenu = false, noUpdate = SDL_getenv("HOBOKEN_NO_UPDATE") != nullptr, updateNow = false, afterUpdate = false; // launchers that manage updates themselves can switch the check off // --shot file ms: render one frame and quit (used by CI)
+    // RecompLauncher keeps everything a game writes in a folder of its own, updates the program itself and has a full-screen mode.
+    const char* rl = SDL_getenv("RECOMPLAUNCHER"); const bool launcher = rl && *rl && strcmp(rl, "0"); const char* own = SDL_getenv("RECOMPLAUNCHER_DATA"), *mode = SDL_getenv("RECOMPLAUNCHER_MODE");
+    if (launcher && own && *own) { gPref = own; std::error_code ec; fs::create_directories(pth(gPref), ec); } else { char* pp = SDL_GetPrefPath(nullptr, "HobokenEngine"); gPref = pp ? pp : "./"; SDL_free(pp); }
+    Config cfg; loadCfg(cfg); if (launcher && mode && !strcmp(mode, "bigpicture") && !cfg.full) { cfg.keepFull = 0; cfg.full = 1; } std::string auto_; int autoMs = 0, exitCode = 0; bool wantMenu = false, noUpdate = launcher || SDL_getenv("HOBOKEN_NO_UPDATE") != nullptr, updateNow = false, afterUpdate = false; // launchers that manage updates themselves can switch the check off // --shot file ms: render one frame and quit (used by CI)
     for (int i = 1; i < argc; i++) { std::string a = argv[i]; if (a == "--shot" && i + 2 < argc) { auto_ = argv[i + 1]; autoMs = atoi(argv[i + 2]); i += 2; } else if (a == "--menu") wantMenu = true; else if (a == "--no-update") noUpdate = true; else if (a == "--update-now") updateNow = true; else if (a == "--after-update") afterUpdate = true; else if (a[0] != '-') cfg.game = a; }
     if (afterUpdate && SDL_getenv("HOBOKEN_UPDATE_TEST_URL")) { std::ofstream(pth(gPref) / "updated.txt") << HOBOKEN_VERSION; return 0; } // automated test
     SDL_Window* win; SDL_Renderer* ren; if (!SDL_CreateWindowAndRenderer("Hoboken Engine", 1280, 960, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | (cfg.full ? SDL_WINDOW_FULLSCREEN : 0), &win, &ren)) { SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Hoboken Engine", SDL_GetError(), nullptr); return 1; }
@@ -81,7 +84,7 @@ int main(int argc, char** argv) {
         packOk = pk.ok; bad = !m->boot(g, sv, e, buildLangPack(g, pth(gPref) / "lang", pk), &pk); if (bad) { m.reset(); return; } cfg.game = u8(g); saveCfg(cfg); };
     if (!cfg.game.empty()) start(cfg.game);
     auto pick = [&] { SDL_ShowOpenFolderDialog(picked, nullptr, win, nullptr, false); };
-    auto full = [&] { cfg.full = !cfg.full; SDL_SetWindowFullscreen(win, cfg.full); saveCfg(cfg); };
+    auto full = [&] { cfg.full = !cfg.full; cfg.keepFull = -1; SDL_SetWindowFullscreen(win, cfg.full); saveCfg(cfg); };
     auto pickRoms = [&] { SDL_ShowOpenFolderDialog(picked, reinterpret_cast<void*>(1), win, nullptr, false); };
     auto act = [&](int i, int d) {
         int was = armed; armed = -1;

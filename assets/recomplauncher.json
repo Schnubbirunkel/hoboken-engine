@@ -1,0 +1,21 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Superhero League of Hoboken (Hoboken Engine)",
+  "repo": "Schnubbirunkel/hoboken-engine",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your game folder, the one with SLH.EXE (DOS version).",
+      "help": "The folder of your installed copy, for example from an unpacked archive. It is only read, never changed.",
+      "formats": [{ "type": "folder" }],
+      "check": { "file": "SLH.EXE" }
+    }
+  ],
+  "start": {
+    "program": ["Hoboken Engine.exe", "Hoboken Engine.app", "Hoboken-Engine-Linux.AppImage", "hoboken-engine"],
+    "args": ["--no-update", "{input:game}"],
+    "opens": "game"
+  },
+  "saves": ["{data}/saves"]
+}

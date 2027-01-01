@@ -66,14 +66,18 @@ jobs:
               app="build/Hoboken Engine.app"; cp LICENSE THIRD-PARTY.txt "$app/Contents/Resources/"; codesign --force --deep -s - "$app"; codesign --verify --deep --strict --verbose=2 "$app"; lipo -archs "$app/Contents/MacOS/Hoboken Engine"
               "$app/Contents/MacOS/Hoboken Engine" --shot screenshots/start.bmp 3000
               mkdir dmg; ditto "$app" "dmg/Hoboken Engine.app"; ln -s /Applications dmg/Applications
+              mkdir zip; ditto "$app" "zip/Hoboken Engine.app"; cp assets/recomplauncher.json LICENSE THIRD-PARTY.txt zip/; (cd zip && zip -qry "../files/Hoboken-Engine-$v-macos-universal.zip" .)
               for i in 1 2 3 4 5; do hdiutil create -volname "Hoboken Engine" -srcfolder dmg -ov -format UDZO "files/Hoboken-Engine-$v-Mac.dmg" && break; sleep 5; done; test -f files/*.dmg ;;
             Windows)
-              cp build/Release/hoboken-engine.exe "files/Hoboken-Engine-$v-Windows.exe"; ./build/Release/hoboken-engine.exe --shot screenshots/start.bmp 3000 ;;
+              cp build/Release/hoboken-engine.exe "files/Hoboken-Engine-$v-Windows.exe"
+              mkdir zip; cp build/Release/hoboken-engine.exe "zip/Hoboken Engine.exe"; cp assets/recomplauncher.json LICENSE THIRD-PARTY.txt zip/; (cd zip && 7z a -tzip "../files/Hoboken-Engine-$v-windows-x64.zip" . >/dev/null)
+              ./build/Release/hoboken-engine.exe --shot screenshots/start.bmp 3000 ;;
             Linux)
               bash assets/appimage.sh build/hoboken-engine "files/Hoboken-Engine-$v-Linux.AppImage"
-              t="Hoboken-Engine-$v-Linux"; mkdir "$t"; install -m755 build/hoboken-engine "$t/"; strip "$t/hoboken-engine"; cp LICENSE THIRD-PARTY.txt assets/icon.png "$t/"; tar czf "files/$t.tar.gz" "$t"; rm -r "$t"
+              t="Hoboken-Engine-$v-Linux"; mkdir "$t"; install -m755 build/hoboken-engine "$t/"; strip "$t/hoboken-engine"; cp LICENSE THIRD-PARTY.txt assets/icon.png assets/recomplauncher.json "$t/"; tar czf "files/$t.tar.gz" "$t"; rm -r "$t"
               xvfb-run -a -s "-screen 0 1280x960x24" "./files/Hoboken-Engine-$v-Linux.AppImage" --appimage-extract-and-run --shot screenshots/start.bmp 3000 ;;
           esac
+          python3 tests/launcher.py files || python tests/launcher.py files
           ls -l files screenshots; test -s screenshots/start.bmp
       - name: Let an older app update itself
         run: |
