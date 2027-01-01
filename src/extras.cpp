@@ -53,6 +53,10 @@ string Machine::objName(int i) {
     uint32_t a = objAt(i); if (!a) return ""; uint32_t n = Cpu::lin(uiData(), uint16_t((cpu.mem[a] | cpu.mem[a + 1] << 8) + 0xC1)); auto w = words_.find(n); if (w != words_.end()) n = 0xF1000u + w->second;
     return string(reinterpret_cast<const char*>(&cpu.mem[n]), strnlen(reinterpret_cast<const char*>(&cpu.mem[n]), 60));
 }
+bool Machine::defeated() {
+    uint16_t old = uiDs_; if (!uiDs_) uiDs_ = cpu.s[SS]; int n = std::min<int>(B(uiDs_, 0x190), 9), down = 0;
+    for (int i = 0; i < n; i++) if (uint32_t a = objAt(W(uiDs_, 0x1A4 + 2 * i))) down += int16_t(cpu.mem[a + 0x22] | cpu.mem[a + 0x23] << 8) <= 0; uiDs_ = old; return n && down == n;
+}
 // What an object is good for: armor by the part of the body (1 to 10), hand-to-hand weapons (11), shooting weapons (12).
 int Machine::gear(int i, int& value) {
     uint16_t t = uint16_t(uiDs_ - 0x3DA7 + 0x2A17); int kind = objHas(i, Armor) ? 1 : objHas(i, Hand) ? 11 : objHas(i, Shooting) ? 12 : 0; if (!kind) return 0;

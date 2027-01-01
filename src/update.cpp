@@ -36,8 +36,8 @@ void Updater::install() { if (state_ == Available && canInstall()) { state_ = Lo
 void Updater::run() {
     uint64_t next = 0;
     while (!stop_) { SDL_Delay(100); uint64_t t = SDL_GetTicks();
-        if (wantInstall_) { wantInstall_ = false; state_ = doInstall() ? Ready : Failed; continue; }
-        if (state_ != Ready && (wantCheck_ || t > next)) { wantCheck_ = false; next = t + 6 * 3600 * 1000ull; doCheck(); } }
+        if (wantInstall_) { wantInstall_ = false; bool ok = false; try { ok = doInstall(); } catch (const std::exception&) {} state_ = ok ? Ready : Failed; continue; }
+        if (state_ != Ready && (wantCheck_ || t > next)) { wantCheck_ = false; next = t + 6 * 3600 * 1000ull; try { doCheck(); } catch (const std::exception&) { state_ = Failed; } } }
 }
 void Updater::doCheck() {
     NetRequest q; q.url = api_; q.headers = {"Accept: application/vnd.github+json"}; NetReply r = netFetch(q); if (r.status != 200) { state_ = Failed; return; }

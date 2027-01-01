@@ -59,8 +59,9 @@ void Cloud::run() {
     while (!stop_) {
         bool si, so, sy; { std::unique_lock<std::mutex> l(mx_); cv_.wait_for(l, std::chrono::seconds(5), [&] { return stop_ || wantIn_ || wantOut_ || wantSync_; }); if (stop_) break;
             si = wantIn_; so = wantOut_; sy = wantSync_ || (in_ && std::chrono::steady_clock::now() - last > std::chrono::minutes(5)); wantIn_ = wantOut_ = wantSync_ = false; busy_ = si || so || sy; }
-        if (so) doSignOut(); if (si) { doSignIn(); sy = in_; }
-        if (sy && in_ && !so) { state_ = Syncing; bool ok = sync(); last = std::chrono::steady_clock::now(); state_ = !in_ ? SignedOut : ok ? Idle : Failed; }
+        if (so) doSignOut(); if (si) { try { doSignIn(); } catch (const std::exception&) { state_ = Failed; } sy = in_; }
+        if (sy && in_ && !so) { state_ = Syncing; bool ok = false; try { ok = sync(); } catch (const std::exception&) {} // a folder that changes meanwhile must not end the program
+            last = std::chrono::steady_clock::now(); state_ = !in_ ? SignedOut : ok ? Idle : Failed; }
         { std::lock_guard<std::mutex> l(mx_); busy_ = false; } cv_.notify_all();
     }
 }

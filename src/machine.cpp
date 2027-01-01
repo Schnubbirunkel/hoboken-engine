@@ -68,6 +68,9 @@ string Machine::status() const {
     char b[256]; snprintf(b, 256, "cs:ip=%04X:%04X ss:sp=%04X:%04X ax=%04X bx=%04X cx=%04X dx=%04X mode=%02X chain4=%d psp=%04X exit=%d %s %02X", cpu.s[CS], cpu.ip, cpu.s[SS], cpu.r[SP] & 0xffff, cpu.r[AX] & 0xffff, cpu.r[BX] & 0xffff, cpu.r[CX] & 0xffff, cpu.r[DX] & 0xffff, vga.mode, vga.chain4, psp_, done_ ? exit_ : -1, cpu.fault ? cpu.fault : "", cpu.faultOp);
     return b;
 }
+string Machine::report() {
+    string s = status() + "\n  files:"; for (auto& f : opened_) s += " " + f; if (!unknown.empty()) s += "\n  unknown:"; for (auto& u : unknown) s += " [" + u.first + "]"; if (!said.empty()) s += "\n  text: " + said; return s;
+}
 void Machine::service() {
     if (!(cpu.fl & IF)) return;
     uint8_t p = irr_ & ~pic_;
@@ -193,7 +196,7 @@ void Machine::video() {
     switch (cpu.b(4)) {
     case 0: vga.setMode(cpu.b(0)); cpu.mem[0x449] = vga.mode; SW(0, 0x44A, vga.mode == 0x13 ? 40 : 80); break;
     case 2: SW(0, 0x450, cpu.w(DX)); break; case 3: cpu.w(DX) = W(0, 0x450); cpu.w(CX) = 0x0607; break;
-    case 1: case 5: case 6: case 7: case 9: case 0xB: break; case 8: cpu.w(AX) = 0x0720; break; case 0xE: if (trace) fputc(cpu.b(0), stderr); break;
+    case 1: case 5: case 6: case 7: case 9: case 0xB: break; case 8: cpu.w(AX) = 0x0720; break; case 0xE: say(cpu.b(0)); break;
     case 0xF: cpu.b(0) = vga.mode; cpu.b(4) = cpu.mem[0x44A]; cpu.b(7) = 0; break;
     case 0x10: vga.dirty = true; switch (cpu.b(0)) {
         case 0x10: vga.dac[cpu.b(3) * 3] = cpu.b(6) & 63; vga.dac[cpu.b(3) * 3 + 1] = cpu.b(5) & 63; vga.dac[cpu.b(3) * 3 + 2] = cpu.b(1) & 63; break;
@@ -246,10 +249,10 @@ void Machine::dos() {
         string n = str(ds, dx); fs::path p = resolve(n, create || (mode & 3)); if (trace) fprintf(stderr, "open %s -> %s\n", n.c_str(), p.string().c_str());
         fs::path fin; if (create && p.extension() == ".SAV") { fin = p; p += ".part"; } // saved games appear only once completely written
         FILE* f = p.empty() ? nullptr : fopen(p.string().c_str(), create ? "wb+" : mode & 3 ? "rb+" : "rb"); if (!f) { unk("missing file " + n); ret(false, 2); return; }
-        if (intro && n.find("HOBO_01.FNT") != string::npos) { intro = false; if (skipIntro) { keys_.clear(); SW(0, 0x41A, W(0, 0x41C)); } } // the font of the game itself: the opening is over, no skipping key may reach what comes next
+        opened_.push_back(n); if (opened_.size() > 8) opened_.pop_front(); if (intro && n.find("HOBO_01.FNT") != string::npos) { intro = false; if (skipIntro) { keys_.clear(); SW(0, 0x41A, W(0, 0x41C)); } } // the font of the game itself: the opening is over, no skipping key may reach what comes next
         int h = 5; while (files_.count(h)) h++; files_[h] = std::make_shared<File>(); files_[h]->f = f; files_[h]->exe = up(p.filename().string()) == "SLH.EXE"; if (!fin.empty()) { files_[h]->part = p; files_[h]->final = fin; files_[h]->done = &onSaved; } ret(true, h); };
     switch (ah) {
-    case 0x02: if (trace) fputc(cpu.b(2), stderr); break; case 0x09: if (trace) for (uint16_t o = dx; cpu.rd(ds, o, 1) != '$'; o++) fputc(cpu.rd(ds, o, 1), stderr); break;
+    case 0x02: say(cpu.b(2)); break; case 0x09: { uint16_t o = dx; for (int i = 0; i < 400 && cpu.rd(ds, o, 1) != '$'; i++) say(uint8_t(cpu.rd(ds, o++, 1))); break; }
     case 0x0B: cpu.b(0) = W(0, 0x41A) != W(0, 0x41C) || dosExt_ ? 255 : 0; break; case 0x0C: SW(0, 0x41A, W(0, 0x41C)); break; case 0x0D: break;
     case 0x0E: cpu.b(0) = 3; break; case 0x19: cpu.b(0) = 2; break; case 0x1A: dtaS_ = ds; dtaO_ = dx; break; case 0x2F: cpu.s[ES] = dtaS_; cpu.w(BX) = dtaO_; break;
     case 0x25: SW(0, al * 4, dx); SW(0, al * 4 + 2, ds); break; case 0x35: cpu.w(BX) = W(0, al * 4); cpu.s[ES] = W(0, al * 4 + 2); break;
@@ -259,7 +262,7 @@ void Machine::dos() {
     case 0x30: cpu.w(AX) = 0x0005; cpu.w(BX) = cpu.w(CX) = 0; break; case 0x33: cpu.b(2) = 0; break; case 0x36: cpu.w(AX) = 16; cpu.w(BX) = 0x7fff; cpu.w(CX) = 512; cpu.w(DX) = 0x7fff; break;
     case 0x3C: case 0x5B: open(true, 2); break; case 0x3D: open(false, al); break; case 0x3E: if (file()) { files_.erase(bx); ret(true, al); } else ret(false, 6); break;
     case 0x3F: { File* f = file(); if (!f) { ret(false, 6); break; } if (!f->f) { ret(true, 0); break; } std::vector<uint8_t> b(cx); long from = f->exe ? ftell(f->f) : -1; size_t n = fread(b.data(), 1, cx, f->f); Mpu::fitTracks(b, n); heroPick(b, n); screenCode(b, n, from); for (size_t i = 0; i < n; i++) cpu.wr(ds, dx + i, b[i], 1); if (cpu.frames && n > 14000 && !memcmp(b.data(), "Headquarters\0Lunch", 18)) nameBlock(ds, dx, int(n)); cpu.cycles += n / 8; ret(true, n); break; }
-    case 0x40: { File* f = file(); if (!f) { ret(false, 6); break; } if (!f->f) { if (trace) for (int i = 0; i < cx; i++) fputc(cpu.rd(ds, dx + i, 1), stderr); ret(true, cx); break; } fflush(f->f); long at = ftell(f->f); fseek(f->f, at, SEEK_SET); if (!cx) { fs::path q; ret(true, 0); break; } for (int i = 0; i < cx; i++) fputc(cpu.rd(ds, dx + i, 1), f->f); fflush(f->f); fseek(f->f, 0, SEEK_CUR); ret(true, cx); break; }
+    case 0x40: { File* f = file(); if (!f) { ret(false, 6); break; } if (!f->f) { for (int i = 0; i < cx; i++) say(uint8_t(cpu.rd(ds, dx + i, 1))); ret(true, cx); break; } fflush(f->f); long at = ftell(f->f); fseek(f->f, at, SEEK_SET); if (!cx) { fs::path q; ret(true, 0); break; } for (int i = 0; i < cx; i++) fputc(cpu.rd(ds, dx + i, 1), f->f); fflush(f->f); fseek(f->f, 0, SEEK_CUR); ret(true, cx); break; }
     case 0x41: { fs::path p = resolve(str(ds, dx), false); std::error_code ec; if (!p.empty() && p.parent_path() == save_ && fs::remove(p, ec)) { if (onDeleted) onDeleted(p.filename().string()); ret(true, 0); } else ret(false, 2); break; }
     case 0x42: { File* f = file(); if (!f) { ret(false, 6); break; } if (!f->f) { ret(true, 0); cpu.w(DX) = 0; break; } fseek(f->f, int32_t(uint32_t(cx) << 16 | dx), al == 0 ? SEEK_SET : al == 1 ? SEEK_CUR : SEEK_END); uint32_t p = ftell(f->f); ret(true, p); cpu.w(DX) = p >> 16; break; }
     case 0x43: { fs::path p = resolve(str(ds, dx), false); if (p.empty()) ret(false, 2); else { cpu.w(CX) = 0x20; ret(true, 0x20); } break; }
@@ -292,7 +295,7 @@ bool Machine::hle(uint8_t n) {
     case 0x15: if (cpu.b(4) == 0x86) cpu.cycles += (uint32_t(cpu.w(CX)) << 16 | cpu.w(DX)) * uint64_t(kCyclesPerMs) / 1000; else { cpu.b(4) = 0x86; if (cpu.b(4) == 0x88) cpu.w(AX) = 0; setCF(true); } break;
     case 0x16: return bios16(); case 0x1A: if (cpu.b(4) == 0) { cpu.w(CX) = W(0, 0x46E); cpu.w(DX) = W(0, 0x46C); cpu.b(0) = 0; } break;
     case 0x20: done_ = true; break;
-    case 0x21: { uint8_t ah = cpu.b(4); if (ah == 7 || ah == 8 || ah == 1) return dosKey(ah == 1); if (ah == 6 && cpu.b(2) == 0xff) { bool k = dosKey(false); setZF(!k); if (!k) cpu.b(0) = 0; break; } dos(); break; }
+    case 0x21: { uint8_t ah = cpu.b(4); if (ah == 7 || ah == 8 || ah == 1) return dosKey(ah == 1); if (ah == 6 && cpu.b(2) == 0xff) { bool k = dosKey(false); setZF(!k); if (!k) cpu.b(0) = 0; break; } if (ah == 6) { say(cpu.b(2)); break; } try { dos(); } catch (const fs::filesystem_error&) { unk("file system"); ret(false, 5); } break; }
     case 0x23: case 0x24: case 0x28: case 0x29: case 0x2A: break;
     case 0x2F: if (cpu.w(AX) == 0x1500) cpu.w(BX) = 0; else if ((cpu.w(AX) & 0xff) == 0) cpu.b(0) = 0; break;
     case 0x33: mouseInt(); break; case 0x67: cpu.b(4) = 0x84; break; case 0x00: done_ = true; exit_ = 255; unk("divide by zero"); break;
@@ -357,7 +360,7 @@ void Machine::enterFrame() { // far pointers to known words among the arguments 
         bool more = false; for (size_t i = a + 1; i < f.size(); i++) more |= isalpha(uint8_t(f[i])) != 0; if (!more || strchr(".!?\"", f.back())) { dot_ = 0; break; }
         char* n = reinterpret_cast<char*>(&cpu.mem[0xF1000 + dot_]); n[strlen(n) - 1] = 0; dot_ = 0; uint16_t o = ringText(f + "."); SW(ss, bp + 6, o); SW(ss, bp + 8, 0xF100); break; }
     int end = -1; // the arguments end where the caller's "add sp, n" says; what lies behind belongs to the caller
-    for (int k = 6; k < 34 && (end < 0 || k + 2 < end); k += 2) { uint16_t g = p[k + 2] | p[k + 3] << 8; if (!g || (g != dg_ && g != names_)) continue; auto i = words_.find(Cpu::lin(g, p[k] | p[k + 1] << 8)); if (i != words_.end()) { if (end < 0) { end = 6 + argBytes(p[2] | p[3] << 8, p[4] | p[5] << 8); if (end > room) end = room; if (k + 2 >= end) break; } uint16_t to = i->second; if (!onWords_.empty()) { auto q = onWords_.find(i->first); if (q != onWords_.end() && (W(ss, bp + k + q->second.second) & 0xff) == 'o') to = q->second.first; } SW(ss, bp + k, to); SW(ss, bp + k + 2, 0xF100); } }
+    for (int k = 6; k < 64 && (k < 34 || k < room) && (end < 0 || k + 2 < end); k += 2) { uint16_t g = p[k + 2] | p[k + 3] << 8; if (!g || (g != dg_ && g != names_)) continue; auto i = words_.find(Cpu::lin(g, p[k] | p[k + 1] << 8)); if (i != words_.end()) { if (end < 0) { end = 6 + argBytes(p[2] | p[3] << 8, p[4] | p[5] << 8); if (end > room) end = room; if (k + 2 >= end) break; } uint16_t to = i->second; if (!onWords_.empty()) { auto q = onWords_.find(i->first); if (q != onWords_.end() && (W(ss, bp + k + q->second.second) & 0xff) == 'o') to = q->second.first; } SW(ss, bp + k, to); SW(ss, bp + k + 2, 0xF100); } }
 }
 string Machine::printObject() {
     uint16_t bp = cpu.w(BP), ss = cpu.s[SS], flags = W(ss, bp + 6), obj = W(ss, bp + 8); bool verb = flags & 0x40, cap = flags & 0x10; int mode = flags & 7;

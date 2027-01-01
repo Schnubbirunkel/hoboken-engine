@@ -37,6 +37,11 @@ public:
     bool german = false;                                // language of our own additions (extras.cpp)
     bool finished() const { return done_; }
     std::string status() const;
+    std::string said;                                   // the last text that the program wrote to the DOS screen, normally none
+    bool failed() const { return cpu.fault || exit_ == 255 || !said.empty(); } // the game gave up by itself
+    bool defeated();                                    // nobody in the party can fight any more
+    std::string report();                               // for the log: processor, last files, unknown calls
+    void release() { mouse(mx_, my_, 0); }              // lets go of the mouse buttons
     void key(uint8_t scan, bool down, uint8_t ascii = 0);  // ascii: character from the host keyboard layout
     bool keysTaken() { return keys_.empty() && cpu.rd(0, 0x41A, 2) == cpu.rd(0, 0x41C, 2); } // the game has read everything typed so far
     void modifiers(bool shift, bool ctrl, bool alt) { uint8_t old = shift_; shift_ = (shift_ & ~15) | (shift ? 2 : 0) | (ctrl ? 4 : 0) | (alt ? 8 : 0); cpu.mem[0x417] = shift_; if (shift_ != old) wake(); }
@@ -52,6 +57,7 @@ private:
     struct File { FILE* f = nullptr; bool dev = false, exe = false; fs::path part, final; std::function<void(const std::string&)>* done = nullptr;
         ~File() { if (f) fclose(f); if (!part.empty()) { std::error_code ec; fs::rename(part, final, ec); if (!ec && done && *done) (*done)(final.filename().string()); } } };
     fs::path game_, save_, lang_; std::map<int, std::shared_ptr<File>> files_; bool done_ = false; int exit_ = 0;
+    std::deque<std::string> opened_; void say(uint8_t c) { if (trace) fputc(c, stderr); if (!intro && (c >= 32 || c == 10)) { said += char(c); if (said.size() > 400) said.erase(0, 200); } }
     uint16_t psp_ = 0, dtaS_ = 0, dtaO_ = 0x80; std::vector<fs::path> find_; size_t findPos_ = 0;
     uint64_t ahead_ = 0; uint32_t pit_ = 65536; int pitLatch_ = -1; bool pitHi_ = false, pitRd_ = false; uint64_t nextTick_ = 0, nextMs_ = 0, nextLook_ = 0, clockAt_ = 0; uint32_t lookGap_ = 4000; bool waits_ = false, rests_ = false; void wake() { waits_ = rests_ = false; cpu.guard(false); } uint8_t pic_ = 0, irr_ = 0, isr_ = 0;
     std::deque<uint16_t> keys_; uint8_t scan_ = 0, asc_ = 0, shift_ = 0; bool ext_ = false;
