@@ -2,8 +2,15 @@
 static inline uint32_t mask(int z) { return z == 4 ? 0xffffffffu : (1u << (8 * z)) - 1; }
 static inline uint32_t top(int z) { return 1u << (8 * z - 1); }
 static inline int32_t sx(uint32_t v, int z) { return z == 1 ? int8_t(v) : z == 2 ? int16_t(v) : int32_t(v); }
-void Cpu::szp(uint32_t v, int z) { v &= mask(z); f(ZF, !v); f(SF, v & top(z)); uint8_t p = v; p ^= p >> 4; f(PF, !((0x6996 >> (p & 15)) & 1)); }
-void Cpu::modrm() {
+static const struct Parity { uint8_t t[256]; Parity() { for (int i = 0; i < 256; i++) { int p = i ^ i >> 4; t[i] = (0x6996 >> (p & 15)) & 1 ? 0 : PF; } } } kPar;
+uint32_t Cpu::rdSlow(uint16_t sg, uint32_t o, int z) { uint32_t v = 0; for (int i = 0; i < z; i++) v |= uint32_t(rb(lin(sg, o + i))) << (8 * i); return v; }
+void Cpu::wrSlow(uint16_t sg, uint32_t o, uint32_t v, int z) {
+    // The overlay manager counts how often each part of the program is used; that alone does not keep a loop from being a waiting one.
+    auto usage = [&] { const uint8_t* c = &mem[lin(s[CS], ip - 8)]; static const uint8_t st[] = {0x26, 0x89, 0x1E, 6, 0}; return o == 6 && z == 2 && !memcmp(c + 3, st, 5) && (c[0] == 0x43 || (c[1] == 0x8E && c[2] == 0xC2)); };
+    if (watch && !usage()) for (int i = 0; i < z; i++) { uint32_t a = lin(sg, o + i); if ((a >> 16) == 0xA || log.size() > 4000) spoilt = true; else log.push_back({a, mem[a]}); }
+    for (int i = 0; i < z; i++) wb(lin(sg, o + i), v >> (8 * i)); }
+HOT void Cpu::szp(uint32_t v, int z) { v &= mask(z); fl = (fl & ~uint32_t(ZF | SF | PF)) | (v ? 0 : ZF) | (v >> (8 * z - 1)) << 7 | kPar.t[v & 255]; }
+HOT void Cpu::modrm() {
     uint8_t m = fetch(1); mod = m >> 6; reg = (m >> 3) & 7; rm = m & 7; if (mod == 3) return;
     int sg = DS;
     if (a32) {
@@ -26,18 +33,37 @@ void Cpu::modrm() {
     }
     es_ = s[segov >= 0 ? segov : sg];
 }
-uint32_t Cpu::alu(int op, uint32_t a, uint32_t b, int z) {
-    uint32_t m = mask(z), t = top(z), res; a &= m; b &= m;
-    switch (op) {
-    case 0: case 2: { uint64_t c = op == 2 ? fl & CF : 0, q = uint64_t(a) + b + c; res = q & m; f(CF, q > m); f(OF, (a ^ res) & (b ^ res) & t); f(AF, (a ^ b ^ res) & 16); break; }
-    case 3: case 5: case 7: { uint64_t c = op == 3 ? fl & CF : 0; res = uint32_t(a - b - c) & m; f(CF, uint64_t(a) < uint64_t(b) + c); f(OF, (a ^ b) & (a ^ res) & t); f(AF, (a ^ b ^ res) & 16); break; }
-    default: res = op == 1 ? a | b : op == 4 ? a & b : a ^ b; fl &= ~(CF | OF | AF);
-    }
-    szp(res, z); return res;
+template <int K, int Z> HOT uint32_t Cpu::aluT(uint32_t a, uint32_t b) { // K: add or adc sbb and sub xor cmp
+    constexpr uint32_t m = Z == 4 ? 0xffffffffu : (1u << (8 * (Z & 3))) - 1; constexpr int hi = 8 * Z - 1; a &= m; b &= m; uint32_t res, x;
+    if (K == 0 || K == 2) { uint64_t q = uint64_t(a) + b + (K == 2 ? fl & CF : 0); res = uint32_t(q) & m; x = uint32_t(q >> (8 * Z)) & 1; x |= ((a ^ res) & (b ^ res)) >> hi << 11 | ((a ^ b ^ res) & 16); }
+    else if (K == 3 || K == 5 || K == 7) { uint64_t q = uint64_t(a) - b - (K == 3 ? fl & CF : 0); res = uint32_t(q) & m; x = uint32_t(q >> 63); x |= ((a ^ b) & (a ^ res)) >> hi << 11 | ((a ^ b ^ res) & 16); }
+    else { res = K == 1 ? a | b : K == 4 ? a & b : a ^ b; x = 0; }
+    fl = (fl & ~uint32_t(CF | OF | AF | ZF | SF | PF)) | x | (res ? 0 : ZF) | res >> hi << 7 | kPar.t[res & 255]; return res;
 }
-uint32_t Cpu::incdec(uint32_t v, bool d, int z) { uint32_t c = fl & CF; v = alu(d ? 5 : 0, v, 1, z); fl = (fl & ~CF) | c; return v; }
+uint32_t Cpu::alu(int op, uint32_t a, uint32_t b, int z) {
+#define K(n) case n: return z == 2 ? aluT<n, 2>(a, b) : z == 1 ? aluT<n, 1>(a, b) : aluT<n, 4>(a, b);
+    switch (op) { K(0) K(1) K(2) K(3) K(4) K(5) K(6) default: K(7) }
+#undef K
+}
+template <int Z> HOT uint32_t Cpu::incdecT(uint32_t v, bool d) { uint32_t c = fl & CF; v = d ? aluT<5, Z>(v, 1) : aluT<0, Z>(v, 1); fl = (fl & ~uint32_t(CF)) | c; return v; }
+uint32_t Cpu::incdec(uint32_t v, bool d, int z) { return z == 2 ? incdecT<2>(v, d) : z == 1 ? incdecT<1>(v, d) : incdecT<4>(v, d); }
+template <int K, int OZ> HOT void Cpu::aluOp(int form) {
+    uint32_t v;
+    switch (form) {
+    case 0: modrm(); v = aluT<K, 1>(gete(1), getr(reg, 1)); if (K != 7) sete(v, 1); break;
+    case 1: modrm(); v = aluT<K, OZ>(gete(OZ), getr(reg, OZ)); if (K != 7) sete(v, OZ); break;
+    case 2: modrm(); v = aluT<K, 1>(getr(reg, 1), gete(1)); if (K != 7) setr(reg, v, 1); break;
+    case 3: modrm(); v = aluT<K, OZ>(getr(reg, OZ), gete(OZ)); if (K != 7) setr(reg, v, OZ); break;
+    case 4: v = aluT<K, 1>(b(0), fetch(1)); if (K != 7) b(0) = uint8_t(v); break;
+    default: v = aluT<K, OZ>(getr(AX, OZ), fetch(OZ)); if (K != 7) setr(AX, v, OZ); break;
+    }
+}
 uint32_t Cpu::shift(int op, uint32_t v, int n, int z) {
     n &= 31; if (!n) return v; uint32_t m = mask(z), t = top(z); v &= m; uint32_t o = v;
+    if (op >= 4) { // plain shifts need no loop
+        bool cf; if (op == 5) { o = v >> (n - 1); cf = o & 1; v = o >> 1; } else if (op == 7) { int32_t q = sx(v, z) >> (n - 1); o = uint32_t(q) & m; cf = q & 1; v = uint32_t(q >> 1) & m; } else { uint64_t q = uint64_t(v) << n; cf = q >> (8 * z) & 1; o = uint32_t(q >> 1) & m; v = uint32_t(q) & m; }
+        f(CF, cf); f(OF, (o ^ v) & t); szp(v, z); return v;
+    }
     for (int i = 0; i < n; i++) {
         uint32_t c = fl & CF, hi = v & t ? 1 : 0, lo = v & 1; o = v;
         switch (op) {
@@ -50,7 +76,7 @@ uint32_t Cpu::shift(int op, uint32_t v, int n, int z) {
     }
     f(OF, (o ^ v) & t); if (op >= 4) szp(v, z); return v;
 }
-bool Cpu::cond(int c) {
+HOT bool Cpu::cond(int c) {
     bool q = false;
     switch (c >> 1) {
     case 0: q = fl & OF; break; case 1: q = fl & CF; break; case 2: q = fl & ZF; break; case 3: q = fl & (CF | ZF); break;
@@ -63,6 +89,13 @@ void Cpu::str(uint8_t op) {
     int z = op & 1 ? opz : 1, d = fl & DF ? -z : z; uint16_t sg = s[segov >= 0 ? segov : DS]; op &= 0xfe;
     if (op == 0xAE && rep && frames && !memcmp(&mem[lin(s[CS], ip)], "\xF7\xD1\x2B\xF9", 4)) bus->copying();
     uint32_t n = rep ? (a32 ? r[CX] : w(CX)) : 1;
+    if (rep && n && d > 0 && (op == 0xA4 || op == 0xAA)) { // whole blocks in ordinary memory
+        uint64_t len = uint64_t(n) * z; uint32_t di = w(DI), si = w(SI), to = (uint32_t(s[ES]) << 4) + di, from = (uint32_t(sg) << 4) + si;
+        if (di + len <= 0x10000 && to + len <= wrTop && (op == 0xAA || (si + len <= 0x10000 && from + len <= 0x9FFF0 && (to <= from || to >= from + len)))) {
+            uint8_t* p = &mem[to]; if (op == 0xA4) { memmove(p, &mem[from], size_t(len)); w(SI) += uint16_t(len); } else if (z == 1) memset(p, b(0), size_t(len)); else for (uint64_t i = 0; i < len; i += z) memcpy(p + i, &r[AX], z);
+            w(DI) += uint16_t(len); cycles += uint64_t(n) * cost; if (a32) r[CX] = 0; else w(CX) = 0; return;
+        }
+    }
     while (n) {
         switch (op) {
         case 0x6C: wr(s[ES], w(DI), bus->in(w(DX), z), z); w(DI) += d; break;
@@ -73,7 +106,7 @@ void Cpu::str(uint8_t op) {
         case 0xA6: { uint32_t x = rd(sg, w(SI), z); alu(7, x, rd(s[ES], w(DI), z), z); w(SI) += d; w(DI) += d; break; }
         case 0xAE: alu(7, r[AX], rd(s[ES], w(DI), z), z); w(DI) += d; break;
         }
-        n--; if (!rep) return; cycles++;
+        n--; if (!rep) return; cycles += cost;
         if ((op == 0xA6 || op == 0xAE) && bool(fl & ZF) != (rep == 1)) break;
     }
     if (a32) r[CX] = n; else w(CX) = n;
@@ -125,24 +158,24 @@ void Cpu::op0f() {
     default: fault = "0F opcode"; faultOp = op;
     }
 }
-void Cpu::step() {
-    cycles++; opz = 2; a32 = false; segov = -1; rep = 0; uint16_t ip0 = ip; uint8_t op;
-    for (;;) {
-        op = fetch(1);
-        if (op == 0x26) segov = ES; else if (op == 0x2E) segov = CS; else if (op == 0x36) segov = SS; else if (op == 0x3E) segov = DS;
-        else if (op == 0x64) segov = FS; else if (op == 0x65) segov = GS; else if (op == 0x66) opz = 4; else if (op == 0x67) a32 = true;
-        else if (op == 0xF0) {} else if (op == 0xF2) rep = 2; else if (op == 0xF3) rep = 1; else break;
-    }
-    const int z = op & 1 ? opz : 1;
-    if (op < 0x40 && (op & 7) < 6) {
-        int k = op >> 3; uint32_t v;
-        switch (op & 7) {
-        case 0: case 1: modrm(); v = alu(k, gete(z), getr(reg, z), z); if (k != 7) sete(v, z); return;
-        case 2: case 3: modrm(); v = alu(k, getr(reg, z), gete(z), z); if (k != 7) setr(reg, v, z); return;
-        default: v = alu(k, getr(AX, z), fetch(z), z); if (k != 7) setr(AX, v, z); return;
-        }
-    }
+// kind of first byte: 0 = instruction, otherwise a prefix
+static const struct Prefix { uint8_t t[256] = {}; Prefix() { for (int i : {0x26, 0x2E, 0x36, 0x3E, 0x64, 0x65, 0x66, 0x67, 0xF0, 0xF2, 0xF3}) t[i] = 1; } } kPre;
+template <int OZ> void Cpu::exec(uint8_t op, uint16_t ip0) {
+    constexpr int opz = OZ; const int z = op & 1 ? OZ : 1;
     switch (op) {
+#define A(k) case k * 8: aluOp<k, OZ>(0); break; case k * 8 + 1: aluOp<k, OZ>(1); break; case k * 8 + 2: aluOp<k, OZ>(2); break; case k * 8 + 3: aluOp<k, OZ>(3); break; case k * 8 + 4: aluOp<k, OZ>(4); break; case k * 8 + 5: aluOp<k, OZ>(5); break;
+    A(0) A(1) A(2) A(3) A(4) A(5) A(6) A(7)
+#undef A
+#define E8(n) case n: case n + 1: case n + 2: case n + 3: case n + 4: case n + 5: case n + 6: case n + 7
+    E8(0x40): setr(op & 7, incdecT<OZ>(getr(op & 7, OZ), false), OZ); break;
+    E8(0x48): setr(op & 7, incdecT<OZ>(getr(op & 7, OZ), true), OZ); break;
+    E8(0x50): push(getr(op & 7, OZ), OZ); break;
+    E8(0x58): { uint32_t v = pop(OZ); setr(op & 7, v, OZ); break; }
+    E8(0x70): E8(0x78): { int8_t d = int8_t(fetch(1)); if (cond(op & 15)) ip += d; break; }
+    E8(0x90): { uint32_t v = getr(AX, OZ); setr(AX, getr(op & 7, OZ), OZ); setr(op & 7, v, OZ); break; }
+    E8(0xB0): b(op & 7) = uint8_t(fetch(1)); break;
+    E8(0xB8): setr(op & 7, fetch(OZ), OZ); break;
+#undef E8
     case 0x06: case 0x0E: case 0x16: case 0x1E: push(s[op >> 3], opz); break;
     case 0x07: case 0x17: case 0x1F: s[op >> 3] = pop(opz); break;
     case 0x0F: op0f(); break;
@@ -154,10 +187,11 @@ void Cpu::step() {
     case 0x69: case 0x6B: { modrm(); int32_t a = sx(gete(opz), opz), i = op == 0x69 ? sx(fetch(opz), opz) : int8_t(fetch(1)); int64_t p = int64_t(a) * i; setr(reg, p, opz); bool o = p != sx(uint32_t(p) & mask(opz), opz); f(CF, o); f(OF, o); break; }
     case 0x6C: case 0x6D: case 0x6E: case 0x6F: case 0xA4: case 0xA5: case 0xA6: case 0xA7: case 0xAA: case 0xAB: case 0xAC: case 0xAD: case 0xAE: case 0xAF: str(op); break;
     case 0x80: case 0x81: case 0x82: case 0x83: { modrm(); int q = op == 0x82 ? 1 : z; uint32_t i = op == 0x81 ? fetch(q) : uint32_t(int8_t(fetch(1))); int k = reg; uint32_t v = alu(k, gete(q), i, q); if (k != 7) sete(v, q); break; }
-    case 0x84: case 0x85: modrm(); alu(4, gete(z), getr(reg, z), z); break;
+    case 0x84: modrm(); aluT<4, 1>(gete(1), getr(reg, 1)); break; case 0x85: modrm(); aluT<4, OZ>(gete(OZ), getr(reg, OZ)); break;
     case 0x86: case 0x87: { modrm(); uint32_t v = gete(z); sete(getr(reg, z), z); setr(reg, v, z); break; }
-    case 0x88: case 0x89: modrm(); sete(getr(reg, z), z); break;
-    case 0x8A: case 0x8B: modrm(); setr(reg, gete(z), z); if (frames && op == 0x8B && mod == 3 && reg == BP && rm == SP) bus->frame(); break;
+    case 0x88: modrm(); sete(getr(reg, 1), 1); break; case 0x89: modrm(); sete(getr(reg, OZ), OZ); break;
+    case 0x8A: modrm(); setr(reg, gete(1), 1); break;
+    case 0x8B: modrm(); setr(reg, gete(OZ), OZ); if (frames && mod == 3 && reg == BP && rm == SP) bus->frame(); break;
     case 0x8C: modrm(); sete(s[reg % 6], mod == 3 ? opz : 2); break;
     case 0x8D: modrm(); setr(reg, eo, opz); break;
     case 0x8E: modrm(); s[reg % 6] = gete(2); break;
@@ -176,7 +210,7 @@ void Cpu::step() {
     case 0xD2: case 0xD3: modrm(); sete(shift(reg, gete(z), b(1), z), z); break;
     case 0xC2: { uint16_t n = fetch(2); ip = pop(opz); w(SP) += n; break; } case 0xC3: ip = pop(opz); break;
     case 0xC4: case 0xC5: { modrm(); uint32_t v = rd(es_, eo, opz); s[op == 0xC4 ? ES : DS] = rd(es_, eo + opz, 2); setr(reg, v, opz); break; }
-    case 0xC6: case 0xC7: modrm(); sete(fetch(z), z); break;
+    case 0xC6: modrm(); sete(fetch(1), 1); break; case 0xC7: modrm(); sete(fetch(OZ), OZ); break;
     case 0xC8: { uint16_t n = fetch(2); int l = fetch(1) & 31; push(w(BP)); uint16_t fp = w(SP); for (int i = 1; i < l; i++) { w(BP) -= 2; push(rd(s[SS], w(BP), 2)); } if (l) push(fp); w(BP) = fp; w(SP) -= n; break; }
     case 0xC9: w(SP) = w(BP); setr(BP, pop(opz), opz); break;
     case 0xCA: { uint16_t n = fetch(2); ip = pop(opz); s[CS] = pop(opz); w(SP) += n; break; } case 0xCB: ip = pop(opz); s[CS] = pop(opz); break;
@@ -207,14 +241,32 @@ void Cpu::step() {
         case 3: case 5: { uint16_t g = rd(es_, eo + opz, 2); if (reg == 3) { push(s[CS], opz); push(ip, opz); } s[CS] = g; ip = v; break; }
         case 6: push(v, opz); break; default: fault = "FF /7"; }
         break; }
-    default:
-        if (op >= 0x40 && op < 0x50) setr(op & 7, incdec(getr(op & 7, opz), op & 8, opz), opz);
-        else if (op >= 0x50 && op < 0x58) push(getr(op & 7, opz), opz);
-        else if (op >= 0x58 && op < 0x60) { uint32_t v = pop(opz); setr(op & 7, v, opz); }
-        else if (op >= 0x70 && op < 0x80) { int8_t d = fetch(1); if (cond(op & 15)) ip += d; }
-        else if (op >= 0x90 && op < 0x98) { uint32_t v = getr(AX, opz); setr(AX, getr(op & 7, opz), opz); setr(op & 7, v, opz); }
-        else if (op >= 0xB0 && op < 0xB8) b(op & 7) = fetch(1);
-        else if (op >= 0xB8 && op < 0xC0) setr(op & 7, fetch(opz), opz);
-        else { fault = "opcode"; faultOp = op; ip = ip0; }
+    default: fault = "opcode"; faultOp = op; ip = ip0;
     }
+}
+HOT void Cpu::one() {
+    cycles += cost; segov = -1; rep = 0; a32 = false; opz = 2; uint16_t ip0 = ip; uint8_t op = uint8_t(fetch(1));
+    while (kPre.t[op]) {
+        switch (op) { case 0x26: segov = ES; break; case 0x2E: segov = CS; break; case 0x36: segov = SS; break; case 0x3E: segov = DS; break; case 0x64: segov = FS; break; case 0x65: segov = GS; break; case 0x66: opz = 4; break; case 0x67: a32 = true; break; case 0xF2: rep = 2; break; case 0xF3: rep = 1; break; }
+        op = uint8_t(fetch(1));
+    }
+    if (opz == 2) exec<2>(op, ip0); else exec<4>(op, ip0);
+}
+void Cpu::step() { one(); }
+int Cpu::burst(int n, const uint8_t& irr, const uint16_t& pend, const bool& done) {
+    int i = 0; do { one(); i++; } while (i < n && !halted && !fault && !done && !((irr | pend) && (fl & IF))); return i;
+}
+bool Cpu::waiting(int n, uint64_t until, const uint8_t& irr, const uint16_t& pend, const bool& done) {
+    uint32_t r0[8]; uint16_t s0[6], ip0 = 0; uint32_t fl0 = 0; int next = 1, span = 1; bool found = false; watch = true; wrTop = 0; log.clear();
+    auto keep = [&] { memcpy(r0, r, sizeof r); memcpy(s0, s, sizeof s); ip0 = ip; fl0 = fl; log.clear(); spoilt = false; }; keep();
+    for (int i = 0; i < n && cycles < until;) {
+        one(); i++; if (halted || fault || done || ((irr | pend) && (fl & IF))) break;
+        if (spoilt) { keep(); next = i + 1; span = 1; continue; }
+        if (ip == ip0 && fl == fl0 && !memcmp(r0, r, sizeof r) && !memcmp(s0, s, sizeof s)) {
+            bool same = true; for (size_t k = 0; same && k < log.size(); k++) if (mem[log[k].first] != log[k].second) { size_t j = 0; while (log[j].first != log[k].first) j++; same = mem[log[k].first] == log[j].second; }
+            if (same) { found = true; break; }
+        }
+        if (i == next) { keep(); next += span *= 2; }
+    }
+    watch = false; wrTop = 0x9FFF0; return found;
 }

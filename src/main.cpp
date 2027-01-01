@@ -92,11 +92,11 @@ int main(int argc, char** argv) {
     SDL_Gamepad* pad = nullptr; bool padMode = false; float gx = 160, gy = 100; Steps padSteps(70, 420, 220), arrows(50, 400, 90); int btn = 0; int romState = 0;
     auto tap = [&](int sc, uint8_t a = 0) { if (m) { m->key(uint8_t(sc), true, a); m->key(uint8_t(sc), false); } };
     auto type = [&](const char* t) { for (; *t; t++) tap(0x56, uint8_t(*t)); };
-    uint64_t last = SDL_GetTicks(), born = last; std::vector<uint32_t> px, a, b; uint32_t shown = ~0u; int lastFilter = -1; SDL_Cursor* cur = nullptr; Machine::Cursor curShape{}; int curPx = 0; bool usingCur = false;
+    uint64_t last = SDL_GetTicks(), born = last; std::vector<uint32_t> px, a, b; uint32_t shown = ~0u; int lastFilter = -1; SDL_Cursor* cur = nullptr; Machine::Cursor curShape{}; int curPx = 0; bool usingCur = false, redraw = true; uint64_t drawn = 0, eased = 0; float load = 0; uint64_t spent = 0, played = 0;
     while (run) {
         SDL_Event e; float scx = 1, scy = 1; { int ww, wh, pw, ph; SDL_GetWindowSize(win, &ww, &wh); SDL_GetCurrentRenderOutputSize(ren, &pw, &ph); if (ww && wh) { scx = float(pw) / ww; scy = float(ph) / wh; } }
         auto toGame = [&](float x, float y) { if (m) m->mouse(int((x * scx - dst.x) * 320 / dst.w), int((y * scy - dst.y) * m->frameH / dst.h), btn); };
-        while (SDL_PollEvent(&e)) switch (e.type) {
+        while (SDL_PollEvent(&e)) { if (e.type != SDL_EVENT_MOUSE_MOTION || menu || padMode) redraw = true; switch (e.type) {
             case SDL_EVENT_QUIT: run = false; break;
             case SDL_EVENT_GAMEPAD_ADDED: if (!pad) pad = SDL_OpenGamepad(e.gdevice.which); break;
             case SDL_EVENT_GAMEPAD_REMOVED: if (pad && SDL_GetGamepadID(pad) == e.gdevice.which) { SDL_CloseGamepad(pad); pad = nullptr; padMode = false; padSteps.change(0, 0); int n = 0; if (SDL_JoystickID* q = SDL_GetGamepads(&n)) { if (n) pad = SDL_OpenGamepad(q[0]); SDL_free(q); } } break;
@@ -130,7 +130,7 @@ int main(int argc, char** argv) {
             case SDL_EVENT_WINDOW_FOCUS_LOST: if (m) m->modifiers(false, false, false); btn = 0; break;
             case SDL_EVENT_DROP_FILE: if (e.drop.data) {
                 std::string d = e.drop.data; if (d.size() > 5 && d.compare(d.size() - 5, 5, ".lang") == 0) { fs::path f = pth(d); std::error_code ec; if (loadLangPack(f).ok) { fs::copy_file(f, pth(gPref) / f.filename(), fs::copy_options::overwrite_existing, ec); packNew = !ec; } } else start(d); } break;
-        }
+        } }
         { std::lock_guard<std::mutex> g(gMx); if (gHasPick == 1) { start(gPicked); if (m) menu = false; } else if (gHasPick == 2) { cfg.roms = gPicked; Audio probe; mtOk = probe.mt32Open(cfg.roms); romState = mtOk ? 1 : -1; saveCfg(cfg); } gHasPick = 0; }
         uint64_t now = SDL_GetTicks(); int dt = int(std::min<uint64_t>(now - last, 100)); last = now;
         if (pad && m && !menu) {
@@ -142,18 +142,39 @@ int main(int argc, char** argv) {
         }
         if (menu || !m) arrows.change(0, now); else if (int k = arrows.tick(SDL_GetTicks(), m->keysTaken())) tap(k);
         if (m && !menu) {
-            m->audio.musicVol = cfg.music / 80.f; m->audio.voiceVol = cfg.voice / 100.f; m->runMs(dt); auto& x = m->audio.mix;
+            m->audio.musicVol = cfg.music / 80.f; m->audio.voiceVol = cfg.voice / 100.f; uint64_t t0 = SDL_GetTicksNS(); m->runMs(dt); auto& x = m->audio.mix;
+            spent += SDL_GetTicksNS() - t0; played += dt;
+            if (dt) { // a computer that cannot keep up gets a slower emulated processor instead of a stuttering game
+                load += (float(SDL_GetTicksNS() - t0) / (dt * 1e6f) - load) * std::min(1.f, dt / 60.f); uint32_t& c = m->cpu.cost; if (load > 0.6f && c < 4) { c++; load *= 0.6f; } else if (load < 0.15f && c > 1 && now - eased > 2000) { c--; eased = now; } if (load > 0.4f) eased = now; }
             if (au) { // keep about 70 ms queued: tiny speed corrections instead of gaps or growing delay
                 int q = SDL_GetAudioStreamQueued(au) / 8, want = Audio::kRate * 70 / 1000; if (q > Audio::kRate * 3 / 10) { SDL_ClearAudioStream(au); q = 0; }
                 if (q == 0) { std::vector<float> z(want, 0.f); SDL_PutAudioStreamData(au, z.data(), int(z.size() * 4)); }
                 SDL_SetAudioStreamFrequencyRatio(au, std::clamp(1.f + (q - want) / float(want) * 0.01f, 0.99f, 1.01f)); SDL_PutAudioStreamData(au, x.data(), int(x.size() * 4)); }
             x.clear(); if (m->finished()) { run = false; } else if (m->cpu.fault) { SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Hoboken Engine", m->status().c_str(), win); m.reset(); }
         }
+        auto pointer = [&] { Machine::Cursor c; if (padMode) {
+            if (SDL_CursorVisible()) SDL_HideCursor();
+        } else if (m && !menu && m->hostCursor()) {
+            if (m->cursor(c)) {
+                int k = std::clamp(int(std::lround(dst.w / 320 / scx)), 1, 8);
+                if (!cur || !(c == curShape) || k != curPx) {
+                    if (SDL_Surface* q = SDL_CreateSurface(16 * k, 16 * k, SDL_PIXELFORMAT_ARGB8888)) {
+                        for (int y = 0; y < 16 * k; y++) for (int x = 0; x < 16 * k; x++) { int bit = 0x8000 >> (x / k); uint32_t v = c.ink[y / k] & bit ? 0xFFFFFFFFu : c.keep[y / k] & bit ? 0u : 0xFF000000u; reinterpret_cast<uint32_t*>(static_cast<uint8_t*>(q->pixels) + y * q->pitch)[x] = v; }
+                        SDL_Cursor* n = SDL_CreateColorCursor(q, std::clamp(c.hx, 0, 15) * k, std::clamp(c.hy, 0, 15) * k); SDL_DestroySurface(q);
+                        if (n) { SDL_SetCursor(n); if (cur) SDL_DestroyCursor(cur); cur = n; curShape = c; curPx = k; usingCur = true; } } }
+                if (cur && !usingCur) { SDL_SetCursor(cur); usingCur = true; }
+                if (!SDL_CursorVisible()) SDL_ShowCursor();
+            } else if (SDL_CursorVisible()) SDL_HideCursor();
+        } else if (m && !menu) { if (SDL_CursorVisible()) SDL_HideCursor(); }
+        else { if (usingCur) { SDL_SetCursor(SDL_GetDefaultCursor()); usingCur = false; } if (!SDL_CursorVisible()) SDL_ShowCursor(); } };
+        // Nothing new to see: rest instead of drawing the same picture again. Now and then it is drawn anyway.
+        if (m && !menu && !padMode && auto_.empty() && !redraw && m->frameId == shown && now >= barUntil && !(upd.state() == Updater::Available && !barUntil) && !updateNow && now - drawn < 250) { pointer(); SDL_Delay(5); continue; }
+        redraw = false; drawn = now;
         int pw, ph; SDL_GetCurrentRenderOutputSize(ren, &pw, &ph); SDL_Rect safe{0, 0, 0, 0}; SDL_GetWindowSafeArea(win, &safe); // keeps the picture below a notch
         SDL_FRect area{safe.x * scx, safe.y * scy, safe.w * scx, safe.h * scy}; if (safe.w <= 0) area = {0, 0, float(pw), float(ph)};
         SDL_SetRenderDrawColor(ren, 0, 0, 0, 255); SDL_RenderClear(ren);
         if (m) {
-            int h = m->frameH, f = 1; bool fresh = m->frameId != shown || !tex; shown = m->frameId; px.assign(m->picture.begin(), m->picture.begin() + 320 * h); const std::vector<uint32_t>* src = &px;
+            int h = m->frameH, f = 1; bool fresh = m->frameId != shown || !tex; shown = m->frameId; if (fresh || cfg.filter != lastFilter) px.assign(m->picture.begin(), m->picture.begin() + 320 * h); const std::vector<uint32_t>* src = &px;
             if (cfg.filter != lastFilter) { fresh = true; lastFilter = cfg.filter; }
             if (cfg.filter == 2) { if (fresh) { epx(px, 320, h, a); epx(a, 640, h * 2, b); } src = &b; f = 4; }
             if (!tex || tw != 320 * f * 10000 + h) { if (tex) SDL_DestroyTexture(tex); tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, 320 * f, h * f); tw = 320 * f * 10000 + h; }
@@ -191,25 +212,14 @@ int main(int argc, char** argv) {
         if (upd.state() == Updater::Available && !barUntil) { barUntil = now + 12000; if (updateNow) upd.install(); }
         if (updateNow && upd.state() == Updater::Ready) { upd.relaunch(); run = false; } if (updateNow && (upd.state() == Updater::Failed || now - born > 120000)) { exitCode = 1; run = false; }
         if (!menu && now < barUntil) { std::string v = T[S_UBAR]; size_t p = v.find("%s"); if (p != std::string::npos) v.replace(p, 2, upd.latest()); float w = width(v.c_str()) + 16 * s; SDL_FRect r{area.x + area.w - w - 8 * s, area.y + 8 * s, w, 20 * s}; SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND); SDL_SetRenderDrawColor(ren, 24, 14, 52, 230); SDL_RenderFillRect(ren, &r); SDL_SetRenderDrawColor(ren, 190, 90, 255, 255); SDL_RenderRect(ren, &r); text(r.x + 8 * s, r.y + 6 * s, v.c_str(), 0xFFD23C); }
-        Machine::Cursor c; if (padMode) {
+        if (Machine::Cursor c; padMode) {
             if (m && !menu && m->hostCursor() && m->cursor(c)) { float k = dst.w / 320, ky = dst.h / m->frameH; for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) { int bit = 0x8000 >> x; bool ink = c.ink[y] & bit; if (!ink && (c.keep[y] & bit)) continue; uint8_t v = ink ? 255 : 0; SDL_SetRenderDrawColor(ren, v, v, v, 255); SDL_FRect f{dst.x + (gx - c.hx + x) * k, dst.y + (gy - c.hy + y) * ky, k + 0.5f, ky + 0.5f}; SDL_RenderFillRect(ren, &f); } }
-            if (SDL_CursorVisible()) SDL_HideCursor();
-        } else if (m && !menu && m->hostCursor()) {
-            if (m->cursor(c)) {
-                int k = std::clamp(int(std::lround(dst.w / 320 / scx)), 1, 8);
-                if (!cur || !(c == curShape) || k != curPx) {
-                    if (SDL_Surface* q = SDL_CreateSurface(16 * k, 16 * k, SDL_PIXELFORMAT_ARGB8888)) {
-                        for (int y = 0; y < 16 * k; y++) for (int x = 0; x < 16 * k; x++) { int bit = 0x8000 >> (x / k); uint32_t v = c.ink[y / k] & bit ? 0xFFFFFFFFu : c.keep[y / k] & bit ? 0u : 0xFF000000u; reinterpret_cast<uint32_t*>(static_cast<uint8_t*>(q->pixels) + y * q->pitch)[x] = v; }
-                        SDL_Cursor* n = SDL_CreateColorCursor(q, std::clamp(c.hx, 0, 15) * k, std::clamp(c.hy, 0, 15) * k); SDL_DestroySurface(q);
-                        if (n) { SDL_SetCursor(n); if (cur) SDL_DestroyCursor(cur); cur = n; curShape = c; curPx = k; usingCur = true; } } }
-                if (cur && !usingCur) { SDL_SetCursor(cur); usingCur = true; }
-                if (!SDL_CursorVisible()) SDL_ShowCursor();
-            } else if (SDL_CursorVisible()) SDL_HideCursor();
-        } else if (m && !menu) { if (SDL_CursorVisible()) SDL_HideCursor(); }
-        else { if (usingCur) { SDL_SetCursor(SDL_GetDefaultCursor()); usingCur = false; } if (!SDL_CursorVisible()) SDL_ShowCursor(); }
+        }
+        pointer();
         if (!auto_.empty() && now - born > uint64_t(autoMs)) { if (SDL_Surface* q = SDL_RenderReadPixels(ren, nullptr)) { SDL_SaveBMP(q, auto_.c_str()); SDL_DestroySurface(q); } run = false; }
-        SDL_RenderPresent(ren); if (dt < 4) SDL_Delay(4);
+        SDL_RenderPresent(ren); if (dt < 7) SDL_Delay(5);
     }
+    if (const char* q = SDL_getenv("HOBOKEN_LOAD_FILE"); q && played) std::ofstream(pth(q)) << spent / 1e4 / played << "\n"; // percent of real time that the emulation took, for tests/load.py
     saveCfg(cfg); m.reset(); cloud.finish(6000); Cloud::State fin = cloud.state(); if (fin == Cloud::Syncing || fin == Cloud::Starting) { SDL_HideWindow(win); std::_Exit(0); } // never hang on a dead network
     if (pad) SDL_CloseGamepad(pad); return exitCode;
 }

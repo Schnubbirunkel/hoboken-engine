@@ -36,6 +36,14 @@ jobs:
           cmake --build build --config Release --parallel 4 --target hoboken-engine cloud-test input-test
       - name: Test arrow keys and music changes
         run: 't=build/input-test; [ "$RUNNER_OS" = Windows ] && t=build/Release/input-test.exe; $t'
+      - name: Measure the processor load with a stand-in for the game
+        env: { SDL_AUDIO_DRIVER: dummy }
+        run: |
+          case "$RUNNER_OS" in
+            macOS) python3 tests/load.py "build/Hoboken Engine.app/Contents/MacOS/Hoboken Engine" ;;
+            Windows) python tests/load.py build/Release/hoboken-engine.exe ;;
+            Linux) xvfb-run -a -s "-screen 0 1280x960x24" python3 tests/load.py build/hoboken-engine ;;
+          esac
       - name: Test the saved-game sync
         run: |
           t=build/cloud-test; [ "$RUNNER_OS" = Windows ] && t=build/Release/cloud-test.exe
