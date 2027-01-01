@@ -20,7 +20,7 @@ The [release page](https://github.com/Schnubbirunkel/hoboken-engine/releases/lat
 
 - **Mac** (Apple silicon and Intel): open the `.dmg` and drag the app into Applications. macOS blocks the first start: System Settings > Privacy & Security > "Open Anyway".
 - **Windows**: run the `.exe`. If there is a warning, click "More info" and "Run anyway".
-- **Linux and Steam Deck**: make the `.AppImage` executable and start it. On the Deck add it as a non-Steam game with the "Gamepad" layout.
+- **Linux and Steam Deck**: unpack the `.tar.gz` and start `hoboken-engine` in the folder. On the Deck add it as a non-Steam game with the "Gamepad" layout. There is also an `.AppImage`; Microsoft's scanner on VirusTotal reports it (`Wacatac.B!ml`), most likely a false alarm about the packaging: the same program in the `.tar.gz` is not reported.
 
 From version 0.8.3 on, GitHub signs where each download comes from. To check that a file was built here from this source: `gh attestation verify <file> -R Schnubbirunkel/hoboken-engine`
 

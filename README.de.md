@@ -16,7 +16,7 @@ Alle Versionen liegen auf der [Release-Seite](https://github.com/Schnubbirunkel/
 
 - **Mac** (Apple Silicon und Intel): `.dmg` öffnen und die App in den Programme-Ordner ziehen. Beim ersten Start blockiert macOS die App: Systemeinstellungen > Datenschutz & Sicherheit > „Dennoch öffnen“.
 - **Windows**: `.exe` starten. Bei einer Warnung auf „Weitere Informationen“ und „Trotzdem ausführen“ klicken.
-- **Linux und Steam Deck**: `.AppImage` ausführbar machen und starten. Auf dem Deck als Steam-fremdes Spiel hinzufügen und das Layout „Gamepad“ wählen.
+- **Linux und Steam Deck**: `.tar.gz` entpacken und im Ordner `hoboken-engine` starten. Auf dem Deck als Steam-fremdes Spiel hinzufügen und das Layout „Gamepad“ wählen. Es gibt auch ein `.AppImage`. Microsofts Scanner meldet es bei VirusTotal (`Wacatac.B!ml`), sehr wahrscheinlich ein Fehlalarm wegen der Verpackung: Dasselbe Programm in der `.tar.gz` wird nicht gemeldet.
 
 Ab Version 0.8.3 bestätigt GitHub mit einer Signatur, woher jeder Download stammt. So lässt sich prüfen, dass eine Datei hier aus diesem Quellcode gebaut wurde: `gh attestation verify <Datei> -R Schnubbirunkel/hoboken-engine`
 

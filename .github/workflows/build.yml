@@ -91,7 +91,7 @@ jobs:
           case "$RUNNER_OS" in
             macOS) python3 tests/update.py files/*.dmg "build/Hoboken Engine.app" ;;
             Windows) python tests/update.py files/*.exe ;;
-            Linux) xvfb-run -a -s "-screen 0 1280x960x24" python3 tests/update.py files/*.AppImage ;;
+            Linux) xvfb-run -a -s "-screen 0 1280x960x24" python3 tests/update.py files/*.AppImage; xvfb-run -a -s "-screen 0 1280x960x24" python3 tests/update.py files/*.tar.gz ;;
           esac
       - uses: actions/upload-artifact@v5
         if: always()
