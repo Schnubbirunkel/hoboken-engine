@@ -71,6 +71,7 @@ jobs:
               mkdir zip; ditto "$app" "zip/Hoboken Engine.app"; cp assets/recomplauncher.json LICENSE THIRD-PARTY.txt zip/; (cd zip && zip -qry "../files/Hoboken-Engine-$v-macos-universal.zip" .)
               for i in 1 2 3 4 5; do hdiutil create -volname "Hoboken Engine" -srcfolder dmg -ov -format UDZO "files/Hoboken-Engine-$v-Mac.dmg" && break; sleep 5; done; test -f files/*.dmg ;;
             Windows)
+              shown=$(powershell -NoProfile -Command "(Get-Item build/Release/hoboken-engine.exe).VersionInfo.ProductVersion" | tr -d '\r'); echo "Version shown by Windows: $shown"; [ "$shown" = "$v" ]
               cp build/Release/hoboken-engine.exe "files/Hoboken-Engine-$v-Windows.exe"
               mkdir zip; cp build/Release/hoboken-engine.exe "zip/Hoboken Engine.exe"; cp assets/recomplauncher.json LICENSE THIRD-PARTY.txt zip/; (cd zip && 7z a -tzip "../files/Hoboken-Engine-$v-windows-x64.zip" . >/dev/null)
               ./build/Release/hoboken-engine.exe --shot screenshots/start.bmp 3000 ;;
@@ -104,6 +105,8 @@ jobs:
     permissions:
       contents: write
       actions: write
+      id-token: write
+      attestations: write
     env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}' }
     steps:
       - uses: actions/checkout@v5
@@ -117,6 +120,16 @@ jobs:
         with: { name: app-linux, path: files }
       - uses: actions/download-artifact@v5
         with: { name: 'app-${{ steps.wait.outputs.mac }}', path: files }
+      - name: Is this a new version
+        id: new
+        run: |
+          tag="v$(sed -n 's/^project(hoboken-engine VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)"
+          if gh release view "$tag" >/dev/null 2>&1; then echo "$tag is already released"; else echo "new=yes" >> "$GITHUB_OUTPUT"; fi
+      # Lets anyone check that a download was built here from this source: gh attestation verify <file> -R Schnubbirunkel/hoboken-engine
+      - name: Sign where the files come from
+        if: steps.new.outputs.new == 'yes'
+        uses: actions/attest-build-provenance@v4
+        with: { subject-path: 'files/*' }
       - name: Publish a new version
         run: |
           ls -l files

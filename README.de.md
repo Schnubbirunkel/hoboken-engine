@@ -18,6 +18,8 @@ Alle Versionen liegen auf der [Release-Seite](https://github.com/Schnubbirunkel/
 - **Windows**: `.exe` starten. Bei einer Warnung auf „Weitere Informationen“ und „Trotzdem ausführen“ klicken.
 - **Linux und Steam Deck**: `.AppImage` ausführbar machen und starten. Auf dem Deck als Steam-fremdes Spiel hinzufügen und das Layout „Gamepad“ wählen.
 
+Ab Version 0.8.3 bestätigt GitHub mit einer Signatur, woher jeder Download stammt. So lässt sich prüfen, dass eine Datei hier aus diesem Quellcode gebaut wurde: `gh attestation verify <Datei> -R Schnubbirunkel/hoboken-engine`
+
 Dann den Ordner mit `SLH.EXE` auswählen oder ins Fenster ziehen. `F11` oder `Alt+Enter` schaltet das Vollbild um, `F12` öffnet die Einstellungen. Der Spielordner wird nie verändert.
 
 ![Einstellungen](docs/de/settings.png)

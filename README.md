@@ -22,6 +22,8 @@ The [release page](https://github.com/Schnubbirunkel/hoboken-engine/releases/lat
 - **Windows**: run the `.exe`. If there is a warning, click "More info" and "Run anyway".
 - **Linux and Steam Deck**: make the `.AppImage` executable and start it. On the Deck add it as a non-Steam game with the "Gamepad" layout.
 
+From version 0.8.3 on, GitHub signs where each download comes from. To check that a file was built here from this source: `gh attestation verify <file> -R Schnubbirunkel/hoboken-engine`
+
 Then choose the folder that contains `SLH.EXE`, or drop it on the window. `F11` or `Alt+Enter` toggles fullscreen, `F12` opens the settings. The game folder is never changed.
 
 ![Settings](docs/settings.png)
