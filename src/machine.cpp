@@ -251,7 +251,7 @@ bool Machine::hle(uint8_t n) {
     switch (n) {
     case 0x08: { uint32_t t = cpu.rd(0, 0x46C, 4) + 1; cpu.wr(0, 0x46C, t, 4); break; }
     case 0xFE: isr_ &= isr_ - 1; break;
-    case 0xF8: { uint16_t o = ringText(printObject()); cpu.w(AX) = o; cpu.w(DX) = 0xF100; break; }
+    case 0xF8: { string t = printObject(); uint16_t o = ringText(t); dot_ = !t.empty() && t.back() == '.' ? o : 0; cpu.w(AX) = o; cpu.w(DX) = 0xF100; break; }
     case 0xF6: commandLine(); break;
     case 0xF7: { uint16_t o = ringText(langEncode(german::number(int16_t(W(cpu.s[SS], cpu.w(SP) + 4))))); cpu.w(AX) = o; cpu.w(DX) = 0xF100; break; }
     case 0xFB: curDs_ = cpu.s[DS]; break; // replaces the game's software pointer
@@ -310,10 +310,21 @@ int Machine::argBytes(uint16_t ip, uint16_t cs) {
     auto isPush = [&](int n) { return back(n) == 0xFF && (back(n - 1) & 0x38) == 0x30; }; uint8_t q = back(6); // no "add sp": there are arguments only if something was pushed right before
     return (q & 0xF8) == 0x50 || (q & 0xE7) == 6 || isPush(7) || isPush(8) || isPush(9) ? 28 : 0;
 }
+void Machine::copying() { // object names that the compiler's inlined strcpy takes straight from the table, such as the label under the mouse pointer
+    uint16_t g = cpu.s[ES]; if (!names_ || g != names_) return; auto i = words_.find(Cpu::lin(g, cpu.w(DI))); if (i == words_.end()) return;
+    const uint8_t* c = &cpu.mem[Cpu::lin(cpu.s[CS], cpu.ip)]; for (int d : {0x2D, 0x201}) if (c[d - 2] == 0xF1 && c[d - 1] == 0xF6) return; // the command line is translated as a whole
+    int n = 4; if (c[n] == 0x8B && c[n + 1] == 0xD9) n += 2; else if (c[n] == 0x51) n++; if (c[n] != 0x87 || c[n + 1] != 0xFE || (c[n + 2] != 0x1E && c[n + 2] != 0x16)) return;
+    if (c[n + 3] == 0x52) cpu.w(DX) = 0xF100; else if (c[n + 3] != 0x06) return; cpu.s[ES] = 0xF100; cpu.w(DI) = i->second;
+}
 void Machine::enterFrame() { // far pointers to known words among the arguments -> their translation
     uint16_t bp = cpu.w(BP), ss = cpu.s[SS]; if (bp > 0xFFC0) return; const uint8_t* p = &cpu.mem[Cpu::lin(ss, bp)];
     { const uint8_t* c = &cpu.mem[Cpu::lin(cpu.s[CS], cpu.ip)]; uint16_t low = bp; if (c[0] == 0x83 && c[1] == 0xEC) { low -= c[2]; c += 3; } else if (c[0] == 0x81 && c[1] == 0xEC) { low -= c[2] | c[3] << 8; c += 4; } while (*c == 0x56 || *c == 0x57 || *c == 0x1E) { low -= 2; c++; } frameLow_[bp] = low; }
     uint16_t up = p[0] | p[1] << 8; int room = up > bp && frameLow_[up] && frameLow_[up] <= up ? std::max(0, frameLow_[up] - bp) : 34; // local variables of the caller start here
+    if (dot_) for (int k = 10; k < 34 && k + 2 < room + 4; k += 2) if ((p[k] | p[k + 1] << 8) == dot_ && (p[k + 2] | p[k + 3] << 8) == 0xF100) { // "%s." came with the name, but in German the sentence may go on behind it
+        uint16_t fo = p[6] | p[7] << 8, fg = p[8] | p[9] << 8; string f; if (fg >= 0xF000 && fg < 0xF100) { for (auto& t : pack_.texts) if (t.group == (fg & 0xFF) && t.index == fo) { f = t.text; break; } } else if (fg == 0xF100) f = reinterpret_cast<const char*>(&cpu.mem[0xF1000 + fo]); else if (fg == dg_) { auto i = words_.find(Cpu::lin(fg, fo)); if (i != words_.end()) f = reinterpret_cast<const char*>(&cpu.mem[0xF1000 + i->second]); }
+        size_t a = f.rfind('%'); if (a == string::npos || f.size() > 190) break; a++; while (a < f.size() && !isalpha(uint8_t(f[a]))) a++; while (a < f.size() && isalpha(uint8_t(f[a])) && !strchr("sdcun", f[a])) a++;
+        bool more = false; for (size_t i = a + 1; i < f.size(); i++) more |= isalpha(uint8_t(f[i])) != 0; if (!more || strchr(".!?\"", f.back())) { dot_ = 0; break; }
+        char* n = reinterpret_cast<char*>(&cpu.mem[0xF1000 + dot_]); n[strlen(n) - 1] = 0; dot_ = 0; uint16_t o = ringText(f + "."); SW(ss, bp + 6, o); SW(ss, bp + 8, 0xF100); break; }
     int end = -1; // the arguments end where the caller's "add sp, n" says; what lies behind belongs to the caller
     for (int k = 6; k < 34 && (end < 0 || k + 2 < end); k += 2) { uint16_t g = p[k + 2] | p[k + 3] << 8; if (!g || (g != dg_ && g != names_)) continue; auto i = words_.find(Cpu::lin(g, p[k] | p[k + 1] << 8)); if (i != words_.end()) { if (end < 0) { end = 6 + argBytes(p[2] | p[3] << 8, p[4] | p[5] << 8); if (end > room) end = room; if (k + 2 >= end) break; } uint16_t to = i->second; if (!onWords_.empty()) { auto q = onWords_.find(i->first); if (q != onWords_.end() && (W(ss, bp + k + q->second.second) & 0xff) == 'o') to = q->second.first; } SW(ss, bp + k, to); SW(ss, bp + k + 2, 0xF100); } }
 }

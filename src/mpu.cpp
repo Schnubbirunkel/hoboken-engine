@@ -5,7 +5,7 @@ uint8_t Mpu::read() { if (in_.empty()) return 0xFE; uint8_t v = in_.front(); in_
 void Mpu::write(int port, uint8_t v) {
     if (port & 1) { if (uart_ && v != 0xFF) return; in_.push_front(0xFE); irq = true; command(v); return; }   // acknowledge comes before queued requests
     if (uart_) { midi.push_back(v); return; }
-    if (cmd_ >= 0) { uint8_t c = uint8_t(cmd_); cmd_ = -1; argument(c, v); return; }
+    if (cmd_ >= 0) { uint8_t c = uint8_t(cmd_); cmd_ = -1; argument(c, v); if (c == 0xE0 && cur_ >= 0 && buf_.size() == 1) trackByte(0xF8); return; }   // a tempo change sent in place of a track event completes that event
     if (wsd_ == 2) { midi.push_back(v); if (v == 0xF7) wsd_ = 0; return; }                                     // system message
     if (wsd_ == 1) {
         buf_.push_back(v); uint8_t st = buf_[0] & 0x80 ? buf_[0] : run_; size_t need = size_t(len(st)) + (buf_[0] & 0x80 ? 1 : 0);

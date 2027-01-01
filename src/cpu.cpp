@@ -61,6 +61,7 @@ bool Cpu::cond(int c) {
 }
 void Cpu::str(uint8_t op) {
     int z = op & 1 ? opz : 1, d = fl & DF ? -z : z; uint16_t sg = s[segov >= 0 ? segov : DS]; op &= 0xfe;
+    if (op == 0xAE && rep && frames && !memcmp(&mem[lin(s[CS], ip)], "\xF7\xD1\x2B\xF9", 4)) bus->copying();
     uint32_t n = rep ? (a32 ? r[CX] : w(CX)) : 1;
     while (n) {
         switch (op) {

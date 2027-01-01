@@ -9,6 +9,7 @@ struct Bus {
     virtual uint32_t in(uint16_t port, int size) = 0;
     virtual void out(uint16_t port, uint32_t v, int size) = 0;
     virtual void frame() {}                             // a function with a stack frame was entered
+    virtual void copying() {}                           // an inlined strcpy or strcat starts to measure its source, ES:DI
     virtual bool hle(uint8_t n) = 0;                    // false = not ready, retry
 };
 enum { AX, CX, DX, BX, SP, BP, SI, DI };
