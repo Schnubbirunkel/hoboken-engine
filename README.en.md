@@ -38,6 +38,17 @@ Packs for other languages are text files such as `hoboken-fr.lang`; drop one on 
 
 **Walking with the keyboard:** arrow keys, two together (e.g. up and right) = diagonal. The numeric keypad and Home, Page Up, End, Page Down work too.
 
+## Help in the game
+
+![Storage cabinet with the best gear button, and the hint for a glowing hero (German version)](docs/heroes.png)
+
+The original has none of these:
+
+- **Skip the intro:** with the button in the top right corner, with `Esc`, or with Start on a controller.
+- **What cures a condition?** Rest the mouse on "Paranoid", "Glowing" or any other condition. A hint shows how the hero gets rid of it and how good the chances are. This works on the hero page, in the party summary and in the lunch room.
+- **Best gear:** at the storage cabinet this button gives the selected hero the strongest weapons and the best armor from the cabinet. What they replace goes back into it.
+- **Swap heroes faster:** in the lunch room "Add" works right after "Remove". In the original you have to click the portrait at the top first.
+
 ## Controller
 
 ![Controller](docs/controller.png)
@@ -55,6 +66,8 @@ Everything can be reassigned: `F12` (or Select) > "Controller". Every button get
 | Press left stick | type date and time, handy as a name for a saved game |
 | Press right stick | Esc |
 | Select | engine settings |
+
+During the intro, Start skips the whole opening.
 
 Select and Start together always open the settings, even if no button is assigned to them any more.
 
@@ -81,7 +94,9 @@ Settings folder: `~/Library/Application Support/HobokenEngine` (macOS), `%APPDAT
 
 ## Status
 
-Early prototype. Tested: intro, headquarters, hero selection, map, first rounds of a fight, saving. Not yet tested: a complete playthrough, the sound of the MT-32 emulation with real ROMs, cloud saves against Google's live service.
+Playable, but not yet played through to the end. Tested: intro, headquarters, hero selection, storage cabinet, map, a complete fight, party summary, mission list, saving and restoring, MT-32 music with real ROMs, and signing in to cloud saves with a real Google account. Not yet checked: shops, conversations and later missions in the German translation.
+
+**Found a bug?** Please open an [issue](https://github.com/Schnubbirunkel/hoboken-engine/issues) and attach `hoboken.log`. It records what happened when something went wrong, and it is in the settings folder (listed under [Cloud saves](#cloud-saves)).
 
 ## Build
 

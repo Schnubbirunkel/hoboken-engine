@@ -30,11 +30,20 @@ Die App sucht beim Start und danach alle sechs Stunden auf GitHub nach einer neu
 - Grafikfilter und Scanlines
 - AdLib-Musik oder Roland MT-32, Lautstärke für Musik und Stimmen getrennt
 - Controller mit frei wählbarer Belegung und einstellbaren Sticks
-- Hinweise, was gegen Zustände wie „Paranoid“ hilft (Maus darauf halten), und am Lagerschrank ein Knopf für die beste Ausrüstung
+- [Hilfen im Spiel](#hilfen-im-spiel), die das Original nicht hat: Intro überspringen, Heilhinweise, beste Ausrüstung mit einem Klick
 - Cloud-Spielstände über das eigene Google Drive
 - Komplette deutsche Übersetzung eingebaut, Menü außerdem auf Englisch, Französisch und Spanisch
 
 **Laufen mit der Tastatur:** Pfeiltasten, zwei zusammen gedrückt (z. B. hoch und rechts) = diagonal. Der Ziffernblock und Pos1, Bild auf, Ende, Bild ab gehen ebenso.
+
+## Hilfen im Spiel
+
+![Lagerschrank mit „Beste Ausrüstung“ und Hinweis zum Zustand „Strahlt“](docs/heroes.png)
+
+- **Intro überspringen:** mit dem Knopf oben rechts, mit `Esc` oder mit Start am Controller.
+- **Was hilft gegen den Zustand?** Halte die Maus auf „Paranoid“, „Strahlt“ oder einen anderen Zustand. Ein Hinweis zeigt, wie der Held ihn loswird und wie gut die Chancen stehen. Das klappt auf der Heldenseite, in der Gruppen-Übersicht und in der Kantine.
+- **Beste Ausrüstung:** Am Lagerschrank gibt dieser Knopf dem gewählten Helden die stärksten Waffen und den besten Schutz aus dem Schrank. Was dadurch ersetzt wird, kommt zurück in den Schrank.
+- **Helden schneller tauschen:** In der Kantine geht nach „Remove“ direkt „Add“. Im Original musst du erst oben auf das Porträt klicken.
 
 ## Controller
 
@@ -54,7 +63,7 @@ Alles lässt sich umbelegen: `F12` (oder Select) > „Controller“. Dort bekomm
 | Rechten Stick drücken | Esc |
 | Select | Einstellungen |
 
-Während des Intros überspringt Start den ganzen Vorspann. Mit der Tastatur geht das mit `Esc`, mit der Maus über den Knopf „Intro überspringen“ oben rechts.
+Während des Intros überspringt Start den ganzen Vorspann.
 
 Select und Start zusammen öffnen die Einstellungen immer, auch wenn kein Knopf mehr damit belegt ist.
 
@@ -82,7 +91,9 @@ Das Spiel hat keine Skriptdateien, seine Logik steckt als Maschinencode in `SLH.
 
 ## Stand
 
-Früher Prototyp. Getestet sind Intro, Hauptquartier, Heldenauswahl, Karte, ein kompletter Kampf, die Gruppenübersicht, die Missionsliste sowie Speichern und Laden. Noch nicht getestet: ein kompletter Durchlauf, der Klang des MT-32 mit echten ROMs und die Cloud gegen Googles echten Dienst.
+Spielbar, aber noch nicht komplett durchgespielt. Getestet sind Intro, Hauptquartier, Heldenauswahl, Lagerschrank, Karte, ein kompletter Kampf, die Gruppenübersicht, die Missionsliste, Speichern und Laden, MT-32-Musik mit echten ROMs und die Cloud-Anmeldung mit einem echten Google-Konto. Noch nicht geprüft: Läden, Gespräche und spätere Missionen in der deutschen Übersetzung.
+
+**Fehler gefunden?** Bitte als [Issue](https://github.com/Schnubbirunkel/hoboken-engine/issues) melden und die Datei `hoboken.log` anhängen. Darin steht, was bei einem Fehler passiert ist. Sie liegt im Einstellungsordner: `~/Library/Application Support/HobokenEngine` (Mac), `%APPDATA%\HobokenEngine` (Windows), `~/.local/share/HobokenEngine` (Linux).
 
 ## Selbst bauen
 
