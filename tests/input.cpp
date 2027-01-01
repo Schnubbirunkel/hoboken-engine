@@ -1,5 +1,6 @@
-// Arrow keys as diagonals, and changing the music on the MPU-401.
+// Arrow keys as diagonals, the controller assignment, and changing the music on the MPU-401.
 #include "../src/mpu.h"
+#include "../src/pad.h"
 #include "../src/steps.h"
 #include <cstdio>
 #include <functional>
@@ -43,5 +44,13 @@ int main() {
         add({0, 0xFF, 0x51, 3, 7, 0xA1, 0x20, 0, 0xFF, 0x2F, 0}); for (int i = 1; i < 9; i++) { V t = {0, 0x90 | i, 60, 100}; for (int q = 0; q < 12; q++) for (int c : {10, 60, 0}) t.push_back(c); for (int c : {0, 0xFF, 0x2F, 0}) t.push_back(c); add(t); } for (int i = 0; i < 4; i++) add({0, 0xFF, 3, 1, 'x', 0, 0xFF, 0x2F, 0});
         std::vector<uint8_t> b(f.begin(), f.end()), same = b; size_t n = b.size(); bool ok = Mpu::fitTracks(b, n) && b.size() == n && b[11] == 8 && b[21] == 7 + 44 && b[24] == 0x51 && b[30] == 0x91 && b[33 + 40] == 'M' && b[33 + 40 + 9] == 0x92;
         check(ok, "a piece with too many tracks is joined"); same[11] = 8; auto was = same; check(!Mpu::fitTracks(same, n) && same == was, "other pieces stay as they are"); same.assign(40, 0); check(!Mpu::fitTracks(same, 40), "other files too"); }
+    { // controller
+        PadMap p, q; p.act[0] = A_DATE; p.act[PadMap::kBack] = A_NONE; p.act[PadMap::kRT] = A_UP; p.task[1] = K_WALK; p.speed[0] = 17; p.dead = 30; p.curve = 0; std::string t = p.save(); size_t at = 0, e;
+        while ((e = t.find('\n', at)) != std::string::npos) { std::string l = t.substr(at, e - at); size_t i = l.find('='); q.load(l.substr(0, i), l.substr(i + 1)); at = e + 1; }
+        check(q.save() == t && !memcmp(&p, &q, sizeof p), "controller settings survive saving and loading"); q.load("pad_a", "nonsense"); q.load("pad_speed_l", "999"); q.load("pad_deadzone", "-4"); check(q.act[0] == A_DATE && q.speed[0] == 20 && q.dead == 5 && !q.load("music", "3"), "broken controller settings do no harm");
+        check(p.walking(1u << PadMap::kRT | 1u << 14) == 9 && p.holding(1, A_DATE) && !p.holding(2, A_DATE), "buttons walk, two together are a diagonal"); check(PadMap::rescue(1u << 4 | 1u << 6, 6) && PadMap::rescue(1u << 4 | 1u << 6, 4) && !PadMap::rescue(1u << 4, 4) && !PadMap::rescue(1u << 4 | 1u << 6 | 1, 0), "Back and Start together open the settings");
+        PadMap d; auto v = [&](int i, float x, float y, bool slow = false) { float a = 0, b = 0; d.move(i, x, y, slow, a, b); return std::hypot(a, b); }; auto near = [](float a, float b) { return std::fabs(a - b) < 0.5f; };
+        check(v(0, 0.14f, 0) == 0 && near(v(0, 1, 0), 500) && near(v(0, 0.8f, 0.8f), 500) && near(v(1, 0, -1), 200) && near(v(0, 1, 0, true), 125) && v(0, 0.5f, 0) < 120, "pointer speed"); d.speed[0] = 20; check(near(v(0, 1, 0), 1000), "pointer speed can be raised"); d.task[0] = K_OFF; check(v(0, 1, 0) == 0, "a stick can be switched off");
+        check(PadMap::dirs(0, -1, 0.15f) == 1 && PadMap::dirs(1, 0.1f, 0.15f) == 8 && PadMap::dirs(-0.7f, 0.7f, 0.15f) == 6 && PadMap::dirs(0.2f, 0.2f, 0.15f) == 0, "a stick walks in eight directions"); }
     return bad ? 1 : 0;
 }

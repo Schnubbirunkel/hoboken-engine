@@ -71,6 +71,7 @@ jobs:
               cp build/Release/hoboken-engine.exe "files/Hoboken-Engine-$v-Windows.exe"; ./build/Release/hoboken-engine.exe --shot screenshots/start.bmp 3000 ;;
             Linux)
               bash assets/appimage.sh build/hoboken-engine "files/Hoboken-Engine-$v-Linux.AppImage"
+              t="Hoboken-Engine-$v-Linux"; mkdir "$t"; install -m755 build/hoboken-engine "$t/"; strip "$t/hoboken-engine"; cp LICENSE THIRD-PARTY.txt assets/icon.png "$t/"; tar czf "files/$t.tar.gz" "$t"; rm -r "$t"
               xvfb-run -a -s "-screen 0 1280x960x24" "./files/Hoboken-Engine-$v-Linux.AppImage" --appimage-extract-and-run --shot screenshots/start.bmp 3000 ;;
           esac
           ls -l files screenshots; test -s screenshots/start.bmp

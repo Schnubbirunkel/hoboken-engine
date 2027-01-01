@@ -40,16 +40,23 @@ Packs for other languages are text files such as `hoboken-fr.lang`; drop one on 
 
 ## Controller
 
+![Controller](docs/controller.png)
+
+Everything can be reassigned: `F12` (or Select) > "Controller". Every button gets its action there, and the sticks have a task (pointer, walk, off), speed, dead zone and response. Pressing a button finds its row, left/right changes it. The defaults:
+
 | Input | Action |
 |---|---|
 | Left stick / right stick | pointer, fast / precise |
-| A / B | left click / right click (help) |
+| A or R2 / B or L2 | left click / right click (help) |
 | X | Enter |
-| Y | game system menu (save, restore) |
+| Y or Start | game system menu (save, restore) |
 | D-pad | walk, two directions together = diagonal |
-| LB / RB | Page Up / Page Down |
+| L1 / R1 | Page Up / Page Down |
 | Press left stick | type date and time, handy as a name for a saved game |
-| Start / Back | engine settings / Esc |
+| Press right stick | Esc |
+| Select | engine settings |
+
+Select and Start together always open the settings, even if no button is assigned to them any more.
 
 ## Roland MT-32
 

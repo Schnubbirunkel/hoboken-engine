@@ -29,7 +29,7 @@ Die App sucht beim Start und danach alle sechs Stunden auf GitHub nach einer neu
 - frei skalierbares Bild in 4:3 wie auf alten Monitoren oder pixelgenau, Vollbild unterhalb der Notch
 - Grafikfilter und Scanlines
 - AdLib-Musik oder Roland MT-32, Lautstärke für Musik und Stimmen getrennt
-- Controller
+- Controller mit frei wählbarer Belegung und einstellbaren Sticks
 - Cloud-Spielstände über das eigene Google Drive
 - Komplette deutsche Übersetzung eingebaut, Menü außerdem auf Englisch, Französisch und Spanisch
 
@@ -37,16 +37,23 @@ Die App sucht beim Start und danach alle sechs Stunden auf GitHub nach einer neu
 
 ## Controller
 
+![Controller](docs/controller.png)
+
+Alles lässt sich umbelegen: `F12` (oder Select) > „Controller“. Dort bekommt jeder Knopf seine Aktion, und für die Sticks gibt es Aufgabe (Mauszeiger, Laufen, aus), Tempo, Totzone und Ansprechverhalten. Ein Druck auf einen Knopf springt zu seiner Zeile, links/rechts ändert sie. Die Voreinstellung:
+
 | Eingabe | Wirkung |
 |---|---|
 | Linker / rechter Stick | Mauszeiger, schnell / präzise |
-| A / B | Linksklick / Rechtsklick (Hilfe) |
+| A oder R2 / B oder L2 | Linksklick / Rechtsklick (Hilfe) |
 | X | Enter |
-| Y | Spielmenü (Speichern, Laden) |
+| Y oder Start | Spielmenü (Speichern, Laden) |
 | Steuerkreuz | Laufen, zwei Richtungen zusammen = diagonal |
-| LB / RB | Bild auf / Bild ab |
+| L1 / R1 | Bild auf / Bild ab |
 | Linken Stick drücken | schreibt Datum und Uhrzeit, praktisch als Name für Spielstände |
-| Start / Zurück | Einstellungen / Esc |
+| Rechten Stick drücken | Esc |
+| Select | Einstellungen |
+
+Select und Start zusammen öffnen die Einstellungen immer, auch wenn kein Knopf mehr damit belegt ist.
 
 ## Roland MT-32
 

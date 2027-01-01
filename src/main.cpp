@@ -8,21 +8,22 @@
 #include "lang.h"
 #include "langpack.h"
 #include "machine.h"
+#include "pad.h"
 #include "scale.h"
 #include "steps.h"
 #include "update.h"
 extern const unsigned char kLangDe[]; extern const size_t kLangDeSize; // lang/de.pack, sealed
-struct Config { std::string game, roms; int mt32 = 0, full = 0, aspect = 0, filter = 0, scan = 0, music = 80, voice = 100, lang = -1; };
+struct Config { std::string game, roms; int mt32 = 0, full = 0, aspect = 0, filter = 0, scan = 0, music = 80, voice = 100, lang = -1; PadMap pad; };
 static std::string gPref; static std::mutex gMx; static std::string gPicked; static int gHasPick = 0;
 static std::string u8(const fs::path& p) { auto s = p.u8string(); return std::string(s.begin(), s.end()); }
 static fs::path pth(const std::string& s) { return fs::u8path(s); }
 static void loadCfg(Config& c) {
     std::ifstream f(pth(gPref) / "settings.ini"); std::string l;
-    while (std::getline(f, l)) { auto e = l.find('='); if (e == std::string::npos) continue; std::string k = l.substr(0, e), v = l.substr(e + 1); if (k == "game") c.game = v; if (k == "mt32roms") c.roms = v; for (auto& q : {std::pair<const char*, int*>{"fullscreen", &c.full}, {"aspect", &c.aspect}, {"filter", &c.filter}, {"scanlines", &c.scan}, {"music", &c.music}, {"voice", &c.voice}, {"lang", &c.lang}, {"mt32", &c.mt32}}) if (k == q.first) *q.second = atoi(v.c_str()); }
+    while (std::getline(f, l)) { auto e = l.find('='); if (e == std::string::npos) continue; std::string k = l.substr(0, e), v = l.substr(e + 1); if (k == "game") c.game = v; if (k == "mt32roms") c.roms = v; if (c.pad.load(k, v)) continue; for (auto& q : {std::pair<const char*, int*>{"fullscreen", &c.full}, {"aspect", &c.aspect}, {"filter", &c.filter}, {"scanlines", &c.scan}, {"music", &c.music}, {"voice", &c.voice}, {"lang", &c.lang}, {"mt32", &c.mt32}}) if (k == q.first) *q.second = atoi(v.c_str()); }
     c.aspect = std::clamp(c.aspect, 0, 2); c.filter = std::clamp(c.filter, 0, 2); c.music = std::clamp(c.music, 0, 100); c.voice = std::clamp(c.voice, 0, 100);
     if (c.lang < 0 || c.lang > 3) { c.lang = 0; int n = 0; if (SDL_Locale** q = SDL_GetPreferredLocales(&n)) { if (n) { std::string s = q[0]->language; c.lang = s == "de" ? 1 : s == "fr" ? 2 : s == "es" ? 3 : 0; } SDL_free(q); } }
 }
-static void saveCfg(const Config& c) { std::ofstream f(pth(gPref) / "settings.ini"); f << "game=" << c.game << "\nmt32roms=" << c.roms << "\nmt32=" << c.mt32 << "\nfullscreen=" << c.full << "\naspect=" << c.aspect << "\nfilter=" << c.filter << "\nscanlines=" << c.scan << "\nmusic=" << c.music << "\nvoice=" << c.voice << "\nlang=" << c.lang << "\n"; }
+static void saveCfg(const Config& c) { std::ofstream f(pth(gPref) / "settings.ini"); f << "game=" << c.game << "\nmt32roms=" << c.roms << "\nmt32=" << c.mt32 << "\nfullscreen=" << c.full << "\naspect=" << c.aspect << "\nfilter=" << c.filter << "\nscanlines=" << c.scan << "\nmusic=" << c.music << "\nvoice=" << c.voice << "\nlang=" << c.lang << "\n" << c.pad.save(); }
 static void SDLCALL picked(void* kind, const char* const* l, int) { if (l && l[0]) { std::lock_guard<std::mutex> g(gMx); gPicked = l[0]; gHasPick = kind ? 2 : 1; } }
 // Accepts the folder itself or a parent (e.g. an unpacked archive or a .app bundle).
 static fs::path findGame(const fs::path& d) {
@@ -67,7 +68,9 @@ int main(int argc, char** argv) {
     SDL_AudioSpec sp{SDL_AUDIO_F32, 2, Audio::kRate}; SDL_AudioStream* au = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &sp, nullptr, nullptr); if (au) SDL_ResumeAudioStreamDevice(au);
     std::unique_ptr<Machine> m; bool bad = false, menu = wantMenu, run = true; int sel = 0, runLang = 0; SDL_Texture* tex = nullptr; int tw = 0; SDL_FRect dst{0, 0, 1, 1}; std::vector<SDL_FRect> rows;
     bool mtOk = false, packOk = false, packNew = false; int runMt = 0; std::error_code dec; fs::create_directories(pth(gPref) / "saves", dec); Cloud cloud(pth(gPref), pth(gPref) / "saves");
-    enum Item { M_RESUME, M_FULL, M_ASPECT, M_FILTER, M_SCAN, M_SOUND, M_ROMS, M_MUSIC, M_VOICE, M_CLOUD, M_LANG, M_FOLDER, M_UPDATE, M_RESTART, M_QUIT, M_COUNT }; int armed = -1;
+    enum Item { M_RESUME, M_FULL, M_ASPECT, M_FILTER, M_SCAN, M_SOUND, M_ROMS, M_MUSIC, M_VOICE, M_PAD, M_CLOUD, M_LANG, M_FOLDER, M_UPDATE, M_RESTART, M_QUIT, M_COUNT }; int armed = -1;
+    // The controller page below the menu: two sticks, then one row for each button of the connected controller.
+    enum PadRow { P_TASKL, P_SPEEDL, P_TASKR, P_SPEEDR, P_DEAD, P_CURVE, P_BUTTON }; const int kPadRows = 15; bool padPage = false; int psel = 0, ptop = 0; std::vector<int> prow;
     Updater upd(pth(gPref), HOBOKEN_VERSION, !noUpdate); uint64_t barUntil = 0;
     auto start = [&](const std::string& dir) {
         fs::path g = findGame(pth(dir)); if (g.empty()) { bad = !dir.empty(); m.reset(); return; }
@@ -88,57 +91,86 @@ int main(int argc, char** argv) {
         case M_CLOUD: if (cloud.signedIn()) { if (was == i) cloud.signOut(); else armed = i; } else if (cloud.state() == Cloud::WaitingForUser) cloud.cancel(); else cloud.signIn(); break;
         case M_LANG: cfg.lang = (cfg.lang + d + 4) % 4; break; case M_FOLDER: pick(); break;
         case M_UPDATE: switch (upd.state()) { case Updater::Available: if (upd.canInstall()) upd.install(); else SDL_OpenURL("https://github.com/Schnubbirunkel/hoboken-engine/releases/latest"); break; case Updater::Ready: if (!m || was == i) { if (upd.relaunch()) run = false; } else armed = i; break; case Updater::Current: case Updater::Failed: upd.check(); break; default: break; } break; case M_RESTART: if (!m) break; if (was == i) { std::string g = cfg.game; start(g); menu = false; } else armed = i; break; case M_QUIT: run = false; break; } saveCfg(cfg); };
-    // Game controller: sticks move the pointer, buttons act as mouse and keys.
-    SDL_Gamepad* pad = nullptr; bool padMode = false; float gx = 160, gy = 100; Steps padSteps(70, 420, 220), arrows(50, 400, 90); int btn = 0; int romState = 0;
+    // Game controller: what sticks and buttons do is set in cfg.pad. held = pressed now, live = pressed in the game and not in the menu.
+    SDL_Gamepad* pad = nullptr; uint32_t held = 0, live = 0; int navDir = 0; uint64_t navAt = 0; bool padMode = false; float gx = 160, gy = 100; Steps padSteps(70, 420, 220), arrows(50, 400, 90); int btn = 0, padBtn = 0; int romState = 0;
     auto tap = [&](int sc, uint8_t a = 0) { if (m) { m->key(uint8_t(sc), true, a); m->key(uint8_t(sc), false); } };
     auto type = [&](const char* t) { for (; *t; t++) tap(0x56, uint8_t(*t)); };
-    uint64_t last = SDL_GetTicks(), born = last; std::vector<uint32_t> px, a, b; uint32_t shown = ~0u; int lastFilter = -1; SDL_Cursor* cur = nullptr; Machine::Cursor curShape{}; int curPx = 0; bool usingCur = false, redraw = true; uint64_t drawn = 0, eased = 0; float load = 0; uint64_t spent = 0, played = 0;
+    auto listPad = [&] { // every controller has these; paddles and the like only appear when they exist
+        prow = {P_TASKL, P_SPEEDL, P_TASKR, P_SPEEDR, P_DEAD, P_CURVE}; for (int b : {0, 1, 2, 3, 9, 10, 21, 22, 4, 6, 7, 8, 11, 12, 13, 14, 15, 17, 16, 19, 18, 20}) if (b < 15 || b > 20 || (pad && SDL_GamepadHasButton(pad, SDL_GamepadButton(b)))) prow.push_back(P_BUTTON + b);
+        prow.push_back(-1); prow.push_back(-2); psel = std::clamp(psel, 0, int(prow.size()) - 1); }; // -1 defaults, -2 back
+    auto showMenu = [&](bool on) { menu = on; padPage = false; armed = -1; };
+    auto canTurn = [&](int i) { return i == M_FULL || (i >= M_ASPECT && i <= M_LANG && i != M_ROMS && i != M_CLOUD && i != M_PAD && !(i == M_SOUND && cfg.roms.empty())); };
+    auto actPad = [&](int i, int d, bool turn) {
+        int was = armed; armed = -1; int r = prow[i]; PadMap& p = cfg.pad; if (turn && r < 0) return;
+        if (r == -2) { padPage = false; return; } if (r == -1) { if (was == i) p.reset(); else armed = i; }
+        else if (r >= P_BUTTON) { int& a = p.act[r - P_BUTTON]; a = (a + d + A_COUNT) % A_COUNT; } else switch (r) {
+            case P_TASKL: case P_TASKR: { int& t = p.task[r == P_TASKR]; t = (t + d + K_COUNT) % K_COUNT; break; } case P_SPEEDL: case P_SPEEDR: { int& v = p.speed[r == P_SPEEDR]; v = turn ? std::clamp(v + d, 1, 20) : v % 20 + 1; break; }
+            case P_DEAD: p.dead = turn ? std::clamp(p.dead + d * 5, 5, 50) : p.dead % 50 + 5; break; case P_CURVE: p.curve = !p.curve; break; }
+        saveCfg(cfg); };
+    auto choose = [&](int d) { if (padPage) actPad(psel, d, false); else if (sel == M_PAD) { armed = -1; padPage = true; psel = ptop = 0; listPad(); } else act(sel, d); };
+    auto navigate = [&](int dir) { // 1 up, 2 down, 4 left, 8 right
+        if (dir & 3) { int n = padPage ? int(prow.size()) : int(M_COUNT), &i = padPage ? psel : sel; i = (i + (dir & 1 ? n - 1 : 1)) % n; armed = -1; } else if (padPage) actPad(psel, dir & 4 ? -1 : 1, true); else if (canTurn(sel)) act(sel, dir & 4 ? -1 : 1); };
+    auto leave = [&] { armed = -1; if (padPage) padPage = false; else if (m) menu = false; };
+    auto toPad = [&] { if (!padMode && m) { float cx, cy, sx = 1, sy = 1; int ww, wh, pw, ph; SDL_GetWindowSize(win, &ww, &wh); SDL_GetCurrentRenderOutputSize(ren, &pw, &ph); if (ww && wh) { sx = float(pw) / ww; sy = float(ph) / wh; } SDL_GetMouseState(&cx, &cy); gx = std::clamp((cx * sx - dst.x) * 320 / dst.w, 0.f, 319.f); gy = std::clamp((cy * sy - dst.y) * m->frameH / dst.h, 0.f, float(m->frameH - 1)); } padMode = true; }; // the pointer goes on from where the mouse left it
+    auto stick = [&](int i, float& x, float& y) { x = y = 0; if (pad) { x = SDL_GetGamepadAxis(pad, i ? SDL_GAMEPAD_AXIS_RIGHTX : SDL_GAMEPAD_AXIS_LEFTX) / 32767.f; y = SDL_GetGamepadAxis(pad, i ? SDL_GAMEPAD_AXIS_RIGHTY : SDL_GAMEPAD_AXIS_LEFTY) / 32767.f; } };
+    auto walking = [&] { int d = cfg.pad.walking(live); for (int i = 0; i < 2; i++) if (cfg.pad.task[i] == K_WALK) { float x, y; stick(i, x, y); d |= PadMap::dirs(x, y, cfg.pad.dead / 100.f); } return d; };
+    auto clicks = [&] { int n = (cfg.pad.holding(live, A_CLICK) ? 1 : 0) | (cfg.pad.holding(live, A_RCLICK) ? 2 : 0); if (n != padBtn) { btn = (btn & ~padBtn) | n; padBtn = n; if (m) m->mouse(int(gx), int(gy), btn); } };
+    auto letGo = [&] { live = 0; clicks(); padSteps.change(0, 0); };
+    auto button = [&](int b, bool dn) {
+        if (b < 0 || b >= PadMap::kButtons || dn == bool(held >> b & 1)) return; held = dn ? held | 1u << b : held & ~(1u << b);
+        int a = cfg.pad.act[b], nav = b == SDL_GAMEPAD_BUTTON_DPAD_UP ? 1 : b == SDL_GAMEPAD_BUTTON_DPAD_DOWN ? 2 : b == SDL_GAMEPAD_BUTTON_DPAD_LEFT ? 4 : b == SDL_GAMEPAD_BUTTON_DPAD_RIGHT ? 8 : 0;
+        if (!dn) { live &= ~(1u << b); clicks(); if (m && !menu) if (int k = padSteps.change(walking(), SDL_GetTicks())) tap(k); return; }
+        toPad();
+        if (menu) { // fixed here, so that the menu stays usable with every assignment
+            if (nav) { navigate(nav); navDir = nav; navAt = SDL_GetTicks() + 400; } else if (b == SDL_GAMEPAD_BUTTON_SOUTH) choose(1); else if (b == SDL_GAMEPAD_BUTTON_EAST) leave();
+            else if (padPage) { for (size_t i = 0; i < prow.size(); i++) if (prow[i] == P_BUTTON + b) { psel = int(i); armed = -1; } } else if (a == A_SETTINGS) leave(); return; }
+        if (a == A_SETTINGS || PadMap::rescue(held, b)) { letGo(); showMenu(true); return; }
+        if (!m) { if (b == SDL_GAMEPAD_BUTTON_SOUTH) pick(); return; }
+        live |= 1u << b; clicks();
+        switch (a) { case A_ENTER: tap(0x1C); break; case A_ESC: tap(1); break; case A_GAMEMENU: tap(0x3C); break; case A_PGUP: tap(0x49); break; case A_PGDN: tap(0x51); break;
+        case A_UP: case A_DOWN: case A_LEFT: case A_RIGHT: if (int k = padSteps.change(walking(), SDL_GetTicks())) tap(k); break;
+        case A_DATE: { SDL_Time t; SDL_DateTime q; char z[24]; if (SDL_GetCurrentTime(&t) && SDL_TimeToDateTime(t, &q, true)) { snprintf(z, 24, "%04d-%02d-%02d %02d.%02d", q.year, q.month, q.day, q.hour, q.minute); type(z); } break; } } }; // name for a saved game
+    uint64_t last = SDL_GetTicks(), born = last; std::vector<uint32_t> px, a, b; uint32_t shown = ~0u; int lastFilter = -1; SDL_Cursor* cur = nullptr; Machine::Cursor curShape{}; int curPx = 0; bool usingCur = false, redraw = true, padSeen = false; Machine::Cursor padShape{}; uint64_t drawn = 0, eased = 0; float load = 0; uint64_t spent = 0, played = 0;
     while (run) {
         SDL_Event e; float scx = 1, scy = 1; { int ww, wh, pw, ph; SDL_GetWindowSize(win, &ww, &wh); SDL_GetCurrentRenderOutputSize(ren, &pw, &ph); if (ww && wh) { scx = float(pw) / ww; scy = float(ph) / wh; } }
         auto toGame = [&](float x, float y) { if (m) m->mouse(int((x * scx - dst.x) * 320 / dst.w), int((y * scy - dst.y) * m->frameH / dst.h), btn); };
         while (SDL_PollEvent(&e)) { if (e.type != SDL_EVENT_MOUSE_MOTION || menu || padMode) redraw = true; switch (e.type) {
             case SDL_EVENT_QUIT: run = false; break;
-            case SDL_EVENT_GAMEPAD_ADDED: if (!pad) pad = SDL_OpenGamepad(e.gdevice.which); break;
-            case SDL_EVENT_GAMEPAD_REMOVED: if (pad && SDL_GetGamepadID(pad) == e.gdevice.which) { SDL_CloseGamepad(pad); pad = nullptr; padMode = false; padSteps.change(0, 0); int n = 0; if (SDL_JoystickID* q = SDL_GetGamepads(&n)) { if (n) pad = SDL_OpenGamepad(q[0]); SDL_free(q); } } break;
-            case SDL_EVENT_GAMEPAD_BUTTON_DOWN: case SDL_EVENT_GAMEPAD_BUTTON_UP: {
-                bool dn = e.gbutton.down; int b = e.gbutton.button; if (dn) padMode = true;
-                if (dn && b == SDL_GAMEPAD_BUTTON_START) { menu = !menu; armed = -1; break; }
-                if (menu) { if (dn) switch (b) { case SDL_GAMEPAD_BUTTON_DPAD_UP: sel = (sel + M_COUNT - 1) % M_COUNT; armed = -1; break; case SDL_GAMEPAD_BUTTON_DPAD_DOWN: sel = (sel + 1) % M_COUNT; armed = -1; break; case SDL_GAMEPAD_BUTTON_DPAD_LEFT: if (sel >= M_ASPECT && sel <= M_LANG && sel != M_ROMS && sel != M_CLOUD && sel != M_SOUND) act(sel, -1); break; case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: if (sel >= M_ASPECT && sel <= M_LANG && sel != M_ROMS && sel != M_CLOUD && sel != M_SOUND) act(sel, 1); break; case SDL_GAMEPAD_BUTTON_SOUTH: act(sel, 1); break; case SDL_GAMEPAD_BUTTON_EAST: if (m) menu = false; break; } break; }
-                if (!m) { if (dn && b == SDL_GAMEPAD_BUTTON_SOUTH) pick(); break; }
-                switch (b) {
-                case SDL_GAMEPAD_BUTTON_SOUTH: btn = dn ? btn | 1 : btn & ~1; m->mouse(int(gx), int(gy), btn); break; case SDL_GAMEPAD_BUTTON_EAST: btn = dn ? btn | 2 : btn & ~2; m->mouse(int(gx), int(gy), btn); break;
-                case SDL_GAMEPAD_BUTTON_WEST: if (dn) tap(0x1C); break; case SDL_GAMEPAD_BUTTON_NORTH: if (dn) tap(0x3C); break; case SDL_GAMEPAD_BUTTON_BACK: if (dn) tap(1); break; case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: if (dn) tap(0x49); break; case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: if (dn) tap(0x51); break;
-                case SDL_GAMEPAD_BUTTON_LEFT_STICK: if (dn) { SDL_Time t; SDL_DateTime q; char z[24]; if (SDL_GetCurrentTime(&t) && SDL_TimeToDateTime(t, &q, true)) { snprintf(z, 24, "%04d-%02d-%02d %02d.%02d", q.year, q.month, q.day, q.hour, q.minute); type(z); } } break; // name for a saved game
-                } break; }
+            case SDL_EVENT_GAMEPAD_ADDED: if (!pad) { pad = SDL_OpenGamepad(e.gdevice.which); if (padPage) listPad(); } break;
+            case SDL_EVENT_GAMEPAD_REMOVED: if (pad && SDL_GetGamepadID(pad) == e.gdevice.which) { SDL_CloseGamepad(pad); pad = nullptr; held = 0; letGo(); padMode = false; int n = 0; if (SDL_JoystickID* q = SDL_GetGamepads(&n)) { if (n) pad = SDL_OpenGamepad(q[0]); SDL_free(q); } if (padPage) listPad(); } break;
+            case SDL_EVENT_GAMEPAD_BUTTON_DOWN: case SDL_EVENT_GAMEPAD_BUTTON_UP: if (e.gbutton.button < PadMap::kLT && pad && SDL_GetGamepadID(pad) == e.gbutton.which) button(e.gbutton.button, e.gbutton.down); break;
+            case SDL_EVENT_GAMEPAD_AXIS_MOTION: if (int b = e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER ? PadMap::kLT : e.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER ? PadMap::kRT : 0; b && pad && SDL_GetGamepadID(pad) == e.gaxis.which) { if (e.gaxis.value > 13000) button(b, true); else if (e.gaxis.value < 8000) button(b, false); } break;
             case SDL_EVENT_KEY_DOWN: case SDL_EVENT_KEY_UP: {
                 bool dn = e.key.down; if (dn && !e.key.repeat && (e.key.key == SDLK_F11 || (e.key.key == SDLK_RETURN && (e.key.mod & SDL_KMOD_ALT)))) { full(); break; }
-                if (dn && e.key.key == SDLK_F12) { menu = !menu; armed = -1; break; }
+                if (dn && e.key.key == SDLK_F12) { letGo(); showMenu(!menu); break; }
                 if (m) m->modifiers(e.key.mod & SDL_KMOD_SHIFT, e.key.mod & SDL_KMOD_CTRL, (e.key.mod & SDL_KMOD_LALT) != 0);
                 if (int bit = e.key.scancode == SDL_SCANCODE_UP ? 1 : e.key.scancode == SDL_SCANCODE_DOWN ? 2 : e.key.scancode == SDL_SCANCODE_LEFT ? 4 : e.key.scancode == SDL_SCANCODE_RIGHT ? 8 : 0; bit && !(menu && dn)) { // arrows: two together = diagonal
                     if (e.key.repeat || (dn && (e.key.mod & SDL_KMOD_GUI))) break;
                     if (int k = arrows.change(dn ? arrows.dir | bit : arrows.dir & ~bit, SDL_GetTicks()); k && !menu) tap(k); break; }
-                if (menu && dn) { switch (e.key.key) { case SDLK_ESCAPE: menu = false; break; case SDLK_UP: sel = (sel + M_COUNT - 1) % M_COUNT; armed = -1; break; case SDLK_DOWN: sel = (sel + 1) % M_COUNT; armed = -1; break; case SDLK_LEFT: if (sel >= M_ASPECT && sel <= M_LANG && sel != M_ROMS && sel != M_CLOUD) act(sel, -1); break; case SDLK_RIGHT: if (sel >= M_ASPECT && sel <= M_LANG && sel != M_ROMS && sel != M_CLOUD) act(sel, 1); break; case SDLK_RETURN: case SDLK_SPACE: act(sel, 1); break; } break; }
+                if (menu && dn) { switch (e.key.key) { case SDLK_ESCAPE: leave(); break; case SDLK_UP: navigate(1); break; case SDLK_DOWN: navigate(2); break; case SDLK_LEFT: navigate(4); break; case SDLK_RIGHT: navigate(8); break; case SDLK_RETURN: case SDLK_SPACE: choose(1); break; } break; }
                 bool ext; SDL_Scancode sc = e.key.scancode; if (e.key.key >= SDLK_A && e.key.key <= SDLK_Z) sc = SDL_Scancode(SDL_SCANCODE_A + e.key.key - SDLK_A);
                 SDL_Keycode ch = SDL_GetKeyFromScancode(e.key.scancode, e.key.mod & (SDL_KMOD_SHIFT | SDL_KMOD_CAPS | SDL_KMOD_MODE | SDL_KMOD_RALT), false); uint8_t asc = ch > 32 && ch < 127 && !(e.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_LALT | SDL_KMOD_GUI)) ? uint8_t(ch) : 0;
                 int c = scancode(sc, ext); if (!c && asc && !ext) c = 0x56; bool isMod = c == 0x2A || c == 0x36 || c == 0x1D || c == 0x38;
                 if (m && c && !isMod && !(dn && (e.key.mod & SDL_KMOD_GUI))) m->key(c, dn, dn ? asc : 0); else if (!m && dn && e.key.key == SDLK_RETURN) pick(); break; }
-            case SDL_EVENT_MOUSE_MOTION: if (padMode && std::fabs(e.motion.xrel) + std::fabs(e.motion.yrel) < 2) break; padMode = false; if (menu) { for (size_t i = 0; i < rows.size(); i++) if (e.motion.y * scy >= rows[i].y && e.motion.y * scy < rows[i].y + rows[i].h) { if (sel != int(i)) armed = -1; sel = int(i); } } else toGame(e.motion.x, e.motion.y); break;
+            case SDL_EVENT_MOUSE_MOTION: if (padMode && std::fabs(e.motion.xrel) + std::fabs(e.motion.yrel) < 2) break; padMode = false; if (menu) { for (size_t i = 0; i < rows.size(); i++) if (e.motion.y * scy >= rows[i].y && e.motion.y * scy < rows[i].y + rows[i].h) { int& q = padPage ? psel : sel; int n = int(i) + (padPage ? ptop : 0); if (q != n) armed = -1; q = n; } } else toGame(e.motion.x, e.motion.y); break;
             case SDL_EVENT_MOUSE_BUTTON_DOWN: case SDL_EVENT_MOUSE_BUTTON_UP: {
-                bool dn = e.button.down; if (menu) { if (dn) for (size_t i = 0; i < rows.size(); i++) if (SDL_FPoint p{e.button.x * scx, e.button.y * scy}; SDL_PointInRectFloat(&p, &rows[i])) { act(int(i), e.button.button == SDL_BUTTON_RIGHT ? -1 : 1); break; } break; }
+                bool dn = e.button.down; if (menu) { if (dn) for (size_t i = 0; i < rows.size(); i++) if (SDL_FPoint p{e.button.x * scx, e.button.y * scy}; SDL_PointInRectFloat(&p, &rows[i])) { (padPage ? psel : sel) = int(i) + (padPage ? ptop : 0); choose(e.button.button == SDL_BUTTON_RIGHT ? -1 : 1); break; } break; }
                 if (!m) { if (dn) pick(); break; }
                 int bit = e.button.button == SDL_BUTTON_LEFT ? 1 : e.button.button == SDL_BUTTON_RIGHT ? 2 : 0; btn = dn ? btn | bit : btn & ~bit; toGame(e.button.x, e.button.y); break; }
-            case SDL_EVENT_WINDOW_FOCUS_LOST: if (m) m->modifiers(false, false, false); btn = 0; break;
+            case SDL_EVENT_MOUSE_WHEEL: if (menu && padPage && e.wheel.y) { navigate(e.wheel.y > 0 ? 1 : 2); } break;
+            case SDL_EVENT_WINDOW_FOCUS_LOST: letGo(); if (m) m->modifiers(false, false, false); btn = 0; break;
             case SDL_EVENT_DROP_FILE: if (e.drop.data) {
                 std::string d = e.drop.data; if (d.size() > 5 && d.compare(d.size() - 5, 5, ".lang") == 0) { fs::path f = pth(d); std::error_code ec; if (loadLangPack(f).ok) { fs::copy_file(f, pth(gPref) / f.filename(), fs::copy_options::overwrite_existing, ec); packNew = !ec; } } else start(d); } break;
         } }
         { std::lock_guard<std::mutex> g(gMx); if (gHasPick == 1) { start(gPicked); if (m) menu = false; } else if (gHasPick == 2) { cfg.roms = gPicked; Audio probe; mtOk = probe.mt32Open(cfg.roms); romState = mtOk ? 1 : -1; saveCfg(cfg); } gHasPick = 0; }
         uint64_t now = SDL_GetTicks(); int dt = int(std::min<uint64_t>(now - last, 100)); last = now;
         if (pad && m && !menu) {
-            auto ax = [&](SDL_GamepadAxis a) { float v = SDL_GetGamepadAxis(pad, a) / 32767.f, d = 0.16f; return std::fabs(v) < d ? 0.f : (v - (v > 0 ? d : -d)) / (1 - d); };
-            float x = ax(SDL_GAMEPAD_AXIS_LEFTX), y = ax(SDL_GAMEPAD_AXIS_LEFTY), x2 = ax(SDL_GAMEPAD_AXIS_RIGHTX), y2 = ax(SDL_GAMEPAD_AXIS_RIGHTY); float len = std::hypot(x, y); x *= len; y *= len; // left: fast with fine control near the centre, right: precise
-            if (x || y || x2 || y2) { if (!padMode) { float cx, cy; SDL_GetMouseState(&cx, &cy); gx = (cx * scx - dst.x) * 320 / dst.w; gy = (cy * scy - dst.y) * m->frameH / dst.h; } padMode = true; gx = std::clamp(gx + (x * 230 + x2 * 60) * dt / 1000, 0.f, 319.f); gy = std::clamp(gy + (y * 230 + y2 * 60) * dt / 1000, 0.f, float(m->frameH - 1)); m->mouse(int(gx), int(gy), btn); }
-            int dir = (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_UP) ? 1 : 0) | (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_DOWN) ? 2 : 0) | (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_LEFT) ? 4 : 0) | (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_RIGHT) ? 8 : 0);
-            uint64_t t = SDL_GetTicks(); if (int k = padSteps.change(dir, t)) tap(k); if (int k = padSteps.tick(t, m->keysTaken())) tap(k);
+            float vx = 0, vy = 0; bool slow = cfg.pad.holding(live, A_SLOW); for (int i = 0; i < 2; i++) { float x, y; stick(i, x, y); cfg.pad.move(i, x, y, slow, vx, vy); }
+            if (vx || vy) { toPad(); redraw = true; gx = std::clamp(gx + vx * dt / 1000, 0.f, 319.f); gy = std::clamp(gy + vy * dt / 1000, 0.f, float(m->frameH - 1)); m->mouse(int(gx), int(gy), btn); }
+            uint64_t t = SDL_GetTicks(); if (int k = padSteps.change(walking(), t)) tap(k); if (int k = padSteps.tick(t, m->keysTaken())) tap(k);
+        } else if (pad && menu) { // left stick and D-pad move through the menu and repeat while held
+            float x, y; stick(0, x, y); int d = std::hypot(x, y) < 0.5f ? 0 : std::fabs(y) >= std::fabs(x) ? (y < 0 ? 1 : 2) : x < 0 ? 4 : 8; for (int i = 0; i < 4; i++) if (held >> (SDL_GAMEPAD_BUTTON_DPAD_UP + i) & 1) d = 1 << i;
+            if (d != navDir) { navDir = d; navAt = now + 400; if (d) navigate(d); } else if (d && now >= navAt) { navAt = now + 90; navigate(d); }
         }
         if (menu || !m) arrows.change(0, now); else if (int k = arrows.tick(SDL_GetTicks(), m->keysTaken())) tap(k);
         if (m && !menu) {
@@ -168,7 +200,8 @@ int main(int argc, char** argv) {
         } else if (m && !menu) { if (SDL_CursorVisible()) SDL_HideCursor(); }
         else { if (usingCur) { SDL_SetCursor(SDL_GetDefaultCursor()); usingCur = false; } if (!SDL_CursorVisible()) SDL_ShowCursor(); } };
         // Nothing new to see: rest instead of drawing the same picture again. Now and then it is drawn anyway.
-        if (m && !menu && !padMode && auto_.empty() && !redraw && m->frameId == shown && now >= barUntil && !(upd.state() == Updater::Available && !barUntil) && !updateNow && now - drawn < 250) { pointer(); SDL_Delay(5); continue; }
+        if (padMode && m && !menu) { Machine::Cursor c{}; bool on = m->hostCursor() && m->cursor(c); if (on != padSeen || (on && !(c == padShape))) redraw = true; padSeen = on; padShape = c; } // the pointer is part of the picture here
+        if (m && !menu && auto_.empty() && !redraw && m->frameId == shown && now >= barUntil && !(upd.state() == Updater::Available && !barUntil) && !updateNow && now - drawn < 250) { pointer(); SDL_Delay(5); continue; }
         redraw = false; drawn = now;
         int pw, ph; SDL_GetCurrentRenderOutputSize(ren, &pw, &ph); SDL_Rect safe{0, 0, 0, 0}; SDL_GetWindowSafeArea(win, &safe); // keeps the picture below a notch
         SDL_FRect area{safe.x * scx, safe.y * scy, safe.w * scx, safe.h * scy}; if (safe.w <= 0) area = {0, 0, float(pw), float(ph)};
@@ -192,19 +225,32 @@ int main(int argc, char** argv) {
         if (menu) {
             SDL_FRect box{area.x + (area.w - 400 * s) / 2, area.y + (area.h - 296 * s) / 2, 400 * s, 296 * s}; SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND); SDL_SetRenderDrawColor(ren, 0, 0, 0, 130); SDL_RenderFillRect(ren, nullptr); SDL_SetRenderDrawColor(ren, 24, 14, 52, 245); SDL_RenderFillRect(ren, &box); SDL_SetRenderDrawColor(ren, 190, 90, 255, 255); SDL_RenderRect(ren, &box);
             Cloud::State cs = cloud.state();
-            if (cs == Cloud::WaitingForUser) { // sign-in: show page and code, any selection of the menu item cancels
+            if (cs == Cloud::WaitingForUser && !padPage) { // sign-in: show page and code, any selection of the menu item cancels
                 auto mid = [&](float y, const char* t, uint32_t c, float k) { SDL_SetRenderDrawColor(ren, c >> 16, c >> 8, c, 255); drawText(ren, box.x + (box.w - SDL_utf8strlen(t) * 8 * s * k) / 2, box.y + y * s, s * k, t); };
                 mid(40, T[S_CLOUD], 0xFFD23C, 1); mid(80, T[S_CASK1], 0xFFFFFF, 1); mid(100, cloud.url().c_str(), 0x8CE6FF, 1); mid(135, T[S_CASK2], 0xFFFFFF, 1); mid(158, cloud.code().c_str(), 0xFFD23C, 3); mid(230, T[S_CWAIT], 0xA090C0, 1); sel = M_CLOUD; rows.assign(M_COUNT, SDL_FRect{0, 0, 0, 0}); rows[M_CLOUD] = box;
             } else {
-            text(box.x + 16 * s, box.y + 14 * s, T[S_TITLE], 0xFFD23C); static const int lab[] = {S_RESUME, S_FULL, S_ASPECT, S_FILTER, S_SCAN, S_SOUND, S_ROMS, S_MUSIC, S_VOICE, S_CLOUD, S_LANG, S_FOLDER, S_UPD, S_AGAIN, S_QUIT};
+            auto row = [&](int i, bool on) { SDL_FRect r{box.x + 8 * s, box.y + (32 + i * 15) * s, box.w - 16 * s, 15 * s}; rows.push_back(r); if (on) { SDL_SetRenderDrawColor(ren, 98, 44, 160, 255); SDL_RenderFillRect(ren, &r); } return r; };
+            if (padPage) {
+                text(box.x + 16 * s, box.y + 14 * s, T[S_PAD], 0xFFD23C); int n = int(prow.size()); ptop = std::clamp(ptop, std::max(0, psel - kPadRows + 1), std::min(psel, n - kPadRows)); const PadMap& p = cfg.pad;
+                for (int i = ptop; i < std::min(n, ptop + kPadRows); i++) {
+                    int q = prow[i], b = q - P_BUTTON; SDL_FRect r = row(i - ptop, i == psel); std::string l, v;
+                    if (q == -1) { l = T[S_PRESET]; if (armed == i) v = T[S_PAGAIN]; } else if (q == -2) l = T[S_PBACK];
+                    else if (b >= 0) { l = T[S_BTN + b]; v = T[S_ACT + p.act[b]]; if (b < 4 && pad) switch (SDL_GetGamepadButtonLabel(pad, SDL_GamepadButton(b))) { case SDL_GAMEPAD_BUTTON_LABEL_A: l = "A"; break; case SDL_GAMEPAD_BUTTON_LABEL_B: l = "B"; break; case SDL_GAMEPAD_BUTTON_LABEL_X: l = "X"; break; case SDL_GAMEPAD_BUTTON_LABEL_Y: l = "Y"; break; case SDL_GAMEPAD_BUTTON_LABEL_CROSS: l = T[S_FACE]; break; case SDL_GAMEPAD_BUTTON_LABEL_CIRCLE: l = T[S_FACE + 1]; break; case SDL_GAMEPAD_BUTTON_LABEL_SQUARE: l = T[S_FACE + 2]; break; case SDL_GAMEPAD_BUTTON_LABEL_TRIANGLE: l = T[S_FACE + 3]; break; default: break; } }
+                    else switch (q) { case P_TASKL: case P_TASKR: { int t = p.task[q == P_TASKR]; l = T[q == P_TASKR ? S_STR : S_STL]; v = T[t == K_POINTER ? S_KPTR : t == K_WALK ? S_KWALK : S_OFF]; break; } case P_SPEEDL: l = T[S_SPL]; v = std::to_string(p.speed[0]) + " / 20"; break; case P_SPEEDR: l = T[S_SPR]; v = std::to_string(p.speed[1]) + " / 20"; break; case P_DEAD: l = T[S_DEAD]; v = std::to_string(p.dead) + "%"; break; case P_CURVE: l = T[S_CURVE]; v = T[p.curve ? S_CFINE : S_CLIN]; break; }
+                    text(r.x + 8 * s, r.y + 4 * s, l.c_str(), 0xFFFFFF); if (!v.empty()) text(r.x + r.w - 8 * s - width(v.c_str()), r.y + 4 * s, v.c_str(), armed == i ? 0xFFB070 : 0x8CE6FF);
+                }
+                SDL_FRect bar{box.x + box.w - 5 * s, box.y + (32 + 225.f * ptop / n) * s, 2 * s, 225.f * kPadRows / n * s}; SDL_SetRenderDrawColor(ren, 190, 90, 255, 255); SDL_RenderFillRect(ren, &bar); // how far the list is scrolled
+                text(box.x + 16 * s, box.y + 265 * s, T[S_PHELP], 0xA090C0); text(box.x + 16 * s, box.y + 280 * s, T[S_PHELP2], 0xA090C0);
+            } else {
+            text(box.x + 16 * s, box.y + 14 * s, T[S_TITLE], 0xFFD23C); static const int lab[] = {S_RESUME, S_FULL, S_ASPECT, S_FILTER, S_SCAN, S_SOUND, S_ROMS, S_MUSIC, S_VOICE, S_PAD, S_CLOUD, S_LANG, S_FOLDER, S_UPD, S_AGAIN, S_QUIT};
             for (int i = 0; i < M_COUNT; i++) {
-                SDL_FRect r{box.x + 8 * s, box.y + (32 + i * 16) * s, box.w - 16 * s, 16 * s}; rows.push_back(r); if (i == sel) { SDL_SetRenderDrawColor(ren, 98, 44, 160, 255); SDL_RenderFillRect(ren, &r); } text(r.x + 8 * s, r.y + 4 * s, T[lab[i]], 0xFFFFFF);
+                SDL_FRect r = row(i, i == sel); text(r.x + 8 * s, r.y + 4 * s, T[lab[i]], 0xFFFFFF);
                 std::string v; switch (i) { case M_FULL: v = T[cfg.full ? S_ON : S_OFF]; break; case M_ASPECT: v = T[S_A43 + cfg.aspect]; break; case M_FILTER: v = T[S_FSHARP + cfg.filter]; break; case M_SCAN: v = T[cfg.scan ? S_ON : S_OFF]; break; case M_SOUND: v = T[cfg.mt32 ? S_MT32 : S_ADLIB]; break; case M_ROMS: if (romState < 0 || (m && runMt && !mtOk && !romState)) v = T[S_NOROMS]; else if (romState > 0 || mtOk) v = "OK"; break; case M_MUSIC: v = std::to_string(cfg.music) + "%"; break; case M_VOICE: v = std::to_string(cfg.voice) + "%"; break; case M_LANG: v = T[S_LNAME]; if (cfg.lang && m && cfg.lang == runLang && !packOk && !packNew) v += std::string(" (") + T[S_NOPACK] + ")"; break;
                     case M_CLOUD: v = armed == i ? T[S_CSURE] : T[cs == Cloud::Unavailable ? S_CNONE : cs == Cloud::SignedOut ? S_COUT : cs == Cloud::Starting ? S_CSTART : cs == Cloud::Syncing ? S_CSYNC : cs == Cloud::Failed ? S_CFAIL : S_CIDLE]; break; case M_RESTART: if (armed == i) v = T[S_AGAIN2]; break;
                     case M_UPDATE: { Updater::State u = upd.state(); v = armed == i ? T[S_AGAIN2] : u == Updater::Checking ? T[S_UCHECK] : u == Updater::Available ? T[upd.canInstall() ? S_UAVAIL : S_UPAGE] : u == Updater::Loading ? T[S_ULOAD] : u == Updater::Ready ? T[S_UREADY] : u == Updater::Failed ? T[S_UFAIL] : u == Updater::Current ? T[S_UCUR] : "-"; size_t p = v.find("%s"); if (p != std::string::npos) v.replace(p, 2, upd.latest()); break; } }
                 if (!v.empty()) text(r.x + r.w - 8 * s - width(v.c_str()), r.y + 4 * s, v.c_str(), armed == i ? 0xFFB070 : 0x8CE6FF);
             }
-            text(box.x + 16 * s, box.y + 280 * s, T[m && (cfg.lang != runLang || cfg.mt32 != runMt || packNew) ? S_RESTART : S_HELP], 0xA090C0); }
+            text(box.x + 16 * s, box.y + 280 * s, T[m && (cfg.lang != runLang || cfg.mt32 != runMt || packNew) ? S_RESTART : S_HELP], 0xA090C0); } }
         } else if (!m) {
             float cy = area.y + area.h / 2; auto mid = [&](float y, const char* t, uint32_t c) { text(area.x + (area.w - width(t)) / 2, y, t, c); };
             mid(cy - 40 * s, "HOBOKEN ENGINE", 0xC060FF); mid(cy - 10 * s, T[S_PICK], 0xFFFFFF); mid(cy + 4 * s, T[S_PICK2], 0xA0A0A0); if (bad) mid(cy + 28 * s, T[S_BAD], 0xFF7070); mid(cy + 60 * s, T[S_HELP], 0x8070A0);
