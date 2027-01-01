@@ -38,5 +38,10 @@ int main() {
         char s[80]; snprintf(s, 80, "new tune is complete, %d ms late", late); check(ok, s);
     }
     { Host a; a.play(1); for (int i = 0; i < 6000; i++) { a.m.advance(1000); if (a.pos[0] + a.pos[1] + a.pos[2] + a.pos[3] < 164) a.answer(); } a.stop(); a.play(2); a.answer(); check(!a.ended, "the end of the old tune does not end the new one"); }
+    { // a piece with settings, eight tracks of notes and four empty tracks has to come out with eight
+        V f = {'M', 'T', 'h', 'd', 0, 0, 0, 6, 0, 1, 0, 13, 0, 96}; auto add = [&](V t) { for (int c : {int('M'), int('T'), int('r'), int('k'), 0, 0, 0, int(t.size())}) f.push_back(c); f.insert(f.end(), t.begin(), t.end()); };
+        add({0, 0xFF, 0x51, 3, 7, 0xA1, 0x20, 0, 0xFF, 0x2F, 0}); for (int i = 1; i < 9; i++) { V t = {0, 0x90 | i, 60, 100}; for (int q = 0; q < 12; q++) for (int c : {10, 60, 0}) t.push_back(c); for (int c : {0, 0xFF, 0x2F, 0}) t.push_back(c); add(t); } for (int i = 0; i < 4; i++) add({0, 0xFF, 3, 1, 'x', 0, 0xFF, 0x2F, 0});
+        std::vector<uint8_t> b(f.begin(), f.end()), same = b; size_t n = b.size(); bool ok = Mpu::fitTracks(b, n) && b.size() == n && b[11] == 8 && b[21] == 7 + 44 && b[24] == 0x51 && b[30] == 0x91 && b[33 + 40] == 'M' && b[33 + 40 + 9] == 0x92;
+        check(ok, "a piece with too many tracks is joined"); same[11] = 8; auto was = same; check(!Mpu::fitTracks(same, n) && same == was, "other pieces stay as they are"); same.assign(40, 0); check(!Mpu::fitTracks(same, 40), "other files too"); }
     return bad ? 1 : 0;
 }

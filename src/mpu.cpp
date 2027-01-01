@@ -62,3 +62,18 @@ void Mpu::advance(double us) {
     while (acc_ >= per) { acc_ -= per; if (play_) tick(); if (toHost_) { hostAcc_ += 4; if (hostAcc_ >= hostRate_) { hostAcc_ -= hostRate_; push(0xFD); } } }
 }
 void Mpu::notesOff() { for (int c = 0; c < 16; c++) { midi.push_back(uint8_t(0xB0 | c)); midi.push_back(123); midi.push_back(0); } }
+bool Mpu::fitTracks(std::vector<uint8_t>& b, size_t size) {
+    if (size < 14 || size > b.size() || b[0] != 'M' || b[1] != 'T' || b[2] != 'h' || b[3] != 'd' || b[10] || b[11] <= 8) return false;
+    std::vector<std::vector<uint8_t>> t; size_t p = 14;
+    for (int i = 0; i < b[11]; i++) {
+        if (p + 8 > size || b[p] != 'M' || b[p + 1] != 'T' || b[p + 2] != 'r' || b[p + 3] != 'k') return false;
+        size_t n = size_t(b[p + 4]) << 24 | b[p + 5] << 16 | b[p + 6] << 8 | b[p + 7]; p += 8; if (n > size - p) return false;
+        if (!i || n >= 32) t.emplace_back(b.begin() + long(p), b.begin() + long(p + n)); p += n; } // shorter ones hold a name and no notes
+    if (t.size() == 9 && t[0].size() < 64) { // the first track only has settings at time 0, so its end mark is all that stands between the two
+        static const uint8_t end[] = {0, 0xFF, 0x2F, 0}; if (t[0].size() < 4 || !std::equal(end, end + 4, t[0].end() - 4)) return false;
+        t[0].resize(t[0].size() - 4); t[0].insert(t[0].end(), t[1].begin(), t[1].end()); t.erase(t.begin() + 1); }
+    if (t.size() > 8) return false;
+    std::vector<uint8_t> o(b.begin(), b.begin() + 14); o[11] = uint8_t(t.size());
+    for (auto& k : t) { uint32_t n = uint32_t(k.size()); for (int c : {int('M'), int('T'), int('r'), int('k'), int(n >> 24), int(n >> 16 & 255), int(n >> 8 & 255), int(n & 255)}) o.push_back(uint8_t(c)); o.insert(o.end(), k.begin(), k.end()); }
+    o.resize(size); std::copy(o.begin(), o.end(), b.begin()); return true;
+}
