@@ -119,6 +119,8 @@ int main(int argc, char** argv) {
     auto walking = [&] { int d = cfg.pad.walking(live); for (int i = 0; i < 2; i++) if (cfg.pad.task[i] == K_WALK) { float x, y; stick(i, x, y); d |= PadMap::dirs(x, y, cfg.pad.dead / 100.f); } return d; };
     auto clicks = [&] { int n = (cfg.pad.holding(live, A_CLICK) ? 1 : 0) | (cfg.pad.holding(live, A_RCLICK) ? 2 : 0); if (n != padBtn) { btn = (btn & ~padBtn) | n; padBtn = n; if (m) m->mouse(int(gx), int(gy), btn); } };
     auto letGo = [&] { live = 0; clicks(); padSteps.change(0, 0); };
+    uint64_t hintUntil = SDL_GetTicks() + 12000; bool hint = false, wasHint = false; SDL_FRect skipBox{}; uint64_t skipAt = 0; // the opening: button that skips it, comes back with every input
+    auto skip = [&] { if (!m || !m->intro || menu) return false; m->skipIntro = true; return true; };
     auto button = [&](int b, bool dn) {
         if (b < 0 || b >= PadMap::kButtons || dn == bool(held >> b & 1)) return; held = dn ? held | 1u << b : held & ~(1u << b);
         int a = cfg.pad.act[b], nav = b == SDL_GAMEPAD_BUTTON_DPAD_UP ? 1 : b == SDL_GAMEPAD_BUTTON_DPAD_DOWN ? 2 : b == SDL_GAMEPAD_BUTTON_DPAD_LEFT ? 4 : b == SDL_GAMEPAD_BUTTON_DPAD_RIGHT ? 8 : 0;
@@ -127,6 +129,7 @@ int main(int argc, char** argv) {
         if (menu) { // fixed here, so that the menu stays usable with every assignment
             if (nav) { navigate(nav); navDir = nav; navAt = SDL_GetTicks() + 400; } else if (b == SDL_GAMEPAD_BUTTON_SOUTH) choose(1); else if (b == SDL_GAMEPAD_BUTTON_EAST) leave();
             else if (padPage) { for (size_t i = 0; i < prow.size(); i++) if (prow[i] == P_BUTTON + b) { psel = int(i); armed = -1; } } else if (a == A_SETTINGS) leave(); return; }
+        hintUntil = SDL_GetTicks() + 5000; if (b == PadMap::kStart && !PadMap::rescue(held, b) && skip()) return;
         if (a == A_SETTINGS || PadMap::rescue(held, b)) { letGo(); showMenu(true); return; }
         if (!m) { if (b == SDL_GAMEPAD_BUTTON_SOUTH) pick(); return; }
         live |= 1u << b; clicks();
@@ -151,14 +154,16 @@ int main(int argc, char** argv) {
                     if (e.key.repeat || (dn && (e.key.mod & SDL_KMOD_GUI))) break;
                     if (int k = arrows.change(dn ? arrows.dir | bit : arrows.dir & ~bit, SDL_GetTicks()); k && !menu) tap(k); break; }
                 if (menu && dn) { switch (e.key.key) { case SDLK_ESCAPE: leave(); break; case SDLK_UP: navigate(1); break; case SDLK_DOWN: navigate(2); break; case SDLK_LEFT: navigate(4); break; case SDLK_RIGHT: navigate(8); break; case SDLK_RETURN: case SDLK_SPACE: choose(1); break; } break; }
+                if (dn) { hintUntil = SDL_GetTicks() + 5000; if (e.key.key == SDLK_ESCAPE && skip()) break; }
                 bool ext; SDL_Scancode sc = e.key.scancode; if (e.key.key >= SDLK_A && e.key.key <= SDLK_Z) sc = SDL_Scancode(SDL_SCANCODE_A + e.key.key - SDLK_A);
                 SDL_Keycode ch = SDL_GetKeyFromScancode(e.key.scancode, e.key.mod & (SDL_KMOD_SHIFT | SDL_KMOD_CAPS | SDL_KMOD_MODE | SDL_KMOD_RALT), false); uint8_t asc = ch > 32 && ch < 127 && !(e.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_LALT | SDL_KMOD_GUI)) ? uint8_t(ch) : 0;
                 int c = scancode(sc, ext); if (!c && asc && !ext) c = 0x56; bool isMod = c == 0x2A || c == 0x36 || c == 0x1D || c == 0x38;
                 if (m && c && !isMod && !(dn && (e.key.mod & SDL_KMOD_GUI))) m->key(c, dn, dn ? asc : 0); else if (!m && dn && e.key.key == SDLK_RETURN) pick(); break; }
-            case SDL_EVENT_MOUSE_MOTION: if (padMode && std::fabs(e.motion.xrel) + std::fabs(e.motion.yrel) < 2) break; padMode = false; if (menu) { for (size_t i = 0; i < rows.size(); i++) if (e.motion.y * scy >= rows[i].y && e.motion.y * scy < rows[i].y + rows[i].h) { int& q = padPage ? psel : sel; int n = int(i) + (padPage ? ptop : 0); if (q != n) armed = -1; q = n; } } else toGame(e.motion.x, e.motion.y); break;
+            case SDL_EVENT_MOUSE_MOTION: if (padMode && std::fabs(e.motion.xrel) + std::fabs(e.motion.yrel) < 2) break; padMode = false; hintUntil = SDL_GetTicks() + 5000; if (menu) { for (size_t i = 0; i < rows.size(); i++) if (e.motion.y * scy >= rows[i].y && e.motion.y * scy < rows[i].y + rows[i].h) { int& q = padPage ? psel : sel; int n = int(i) + (padPage ? ptop : 0); if (q != n) armed = -1; q = n; } } else toGame(e.motion.x, e.motion.y); break;
             case SDL_EVENT_MOUSE_BUTTON_DOWN: case SDL_EVENT_MOUSE_BUTTON_UP: {
                 bool dn = e.button.down; if (menu) { if (dn) for (size_t i = 0; i < rows.size(); i++) if (SDL_FPoint p{e.button.x * scx, e.button.y * scy}; SDL_PointInRectFloat(&p, &rows[i])) { (padPage ? psel : sel) = int(i) + (padPage ? ptop : 0); choose(e.button.button == SDL_BUTTON_RIGHT ? -1 : 1); break; } break; }
                 if (!m) { if (dn) pick(); break; }
+                if (SDL_FPoint p{e.button.x * scx, e.button.y * scy}; dn && hint && SDL_PointInRectFloat(&p, &skipBox) && skip()) break;
                 int bit = e.button.button == SDL_BUTTON_LEFT ? 1 : e.button.button == SDL_BUTTON_RIGHT ? 2 : 0; btn = dn ? btn | bit : btn & ~bit; toGame(e.button.x, e.button.y); break; }
             case SDL_EVENT_MOUSE_WHEEL: if (menu && padPage && e.wheel.y) { navigate(e.wheel.y > 0 ? 1 : 2); } break;
             case SDL_EVENT_WINDOW_FOCUS_LOST: letGo(); if (m) m->modifiers(false, false, false); btn = 0; break;
@@ -169,13 +174,15 @@ int main(int argc, char** argv) {
         uint64_t now = SDL_GetTicks(); int dt = int(std::min<uint64_t>(now - last, 100)); last = now;
         if (pad && m && !menu) {
             float vx = 0, vy = 0; bool slow = cfg.pad.holding(live, A_SLOW); for (int i = 0; i < 2; i++) { float x, y; stick(i, x, y); cfg.pad.move(i, x, y, slow, vx, vy); }
-            if (vx || vy) { toPad(); redraw = true; gx = std::clamp(gx + vx * dt / 1000, 0.f, 319.f); gy = std::clamp(gy + vy * dt / 1000, 0.f, float(m->frameH - 1)); m->mouse(int(gx), int(gy), btn); }
+            if (vx || vy) { toPad(); redraw = true; hintUntil = now + 5000; gx = std::clamp(gx + vx * dt / 1000, 0.f, 319.f); gy = std::clamp(gy + vy * dt / 1000, 0.f, float(m->frameH - 1)); m->mouse(int(gx), int(gy), btn); }
             uint64_t t = SDL_GetTicks(); if (int k = padSteps.change(walking(), t)) tap(k); if (int k = padSteps.tick(t, m->keysTaken())) tap(k);
         } else if (pad && menu) { // left stick and D-pad move through the menu and repeat while held
             float x, y; stick(0, x, y); int d = std::hypot(x, y) < 0.5f ? 0 : std::fabs(y) >= std::fabs(x) ? (y < 0 ? 1 : 2) : x < 0 ? 4 : 8; for (int i = 0; i < 4; i++) if (held >> (SDL_GAMEPAD_BUTTON_DPAD_UP + i) & 1) d = 1 << i;
             if (d != navDir) { navDir = d; navAt = now + 400; if (d) navigate(d); } else if (d && now >= navAt) { navAt = now + 90; navigate(d); }
         }
         if (menu || !m) arrows.change(0, now); else if (int k = arrows.tick(SDL_GetTicks(), m->keysTaken())) tap(k);
+        if (m && m->intro && m->skipIntro && !menu && now >= skipAt && m->keysTaken()) { tap(1); skipAt = now + 150; } // every part of the opening ends with its own Esc
+        hint = m && m->intro && !m->skipIntro && !menu && now < hintUntil; if (hint != wasHint) redraw = true; wasHint = hint;
         if (m && !menu) {
             m->audio.musicVol = cfg.music / 80.f; m->audio.voiceVol = cfg.voice / 100.f; uint64_t t0 = SDL_GetTicksNS(); m->runMs(dt); auto& x = m->audio.mix;
             spent += SDL_GetTicksNS() - t0; played += dt;
@@ -199,7 +206,7 @@ int main(int argc, char** argv) {
                         if (n) { SDL_SetCursor(n); if (cur) SDL_DestroyCursor(cur); cur = n; curShape = c; curPx = k; usingCur = true; } } }
                 if (cur && !usingCur) { SDL_SetCursor(cur); usingCur = true; }
                 if (!SDL_CursorVisible()) SDL_ShowCursor();
-            } else if (SDL_CursorVisible()) SDL_HideCursor();
+            } else if (hint != SDL_CursorVisible()) { if (hint) SDL_ShowCursor(); else SDL_HideCursor(); } // the opening has no pointer, the button needs one
         } else if (m && !menu) { if (SDL_CursorVisible()) SDL_HideCursor(); }
         else { if (usingCur) { SDL_SetCursor(SDL_GetDefaultCursor()); usingCur = false; } if (!SDL_CursorVisible()) SDL_ShowCursor(); } };
         // Nothing new to see: rest instead of drawing the same picture again. Now and then it is drawn anyway.
@@ -262,6 +269,10 @@ int main(int argc, char** argv) {
         if (upd.state() == Updater::Available && !barUntil) { barUntil = now + 12000; if (updateNow) upd.install(); }
         if (updateNow && upd.state() == Updater::Ready) { upd.relaunch(); run = false; } if (updateNow && (upd.state() == Updater::Failed || now - born > 120000)) { exitCode = 1; run = false; }
         if (!menu && now < barUntil) { std::string v = T[S_UBAR]; size_t p = v.find("%s"); if (p != std::string::npos) v.replace(p, 2, upd.latest()); float w = width(v.c_str()) + 16 * s; SDL_FRect r{area.x + area.w - w - 8 * s, area.y + 8 * s, w, 20 * s}; SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND); SDL_SetRenderDrawColor(ren, 24, 14, 52, 230); SDL_RenderFillRect(ren, &r); SDL_SetRenderDrawColor(ren, 190, 90, 255, 255); SDL_RenderRect(ren, &r); text(r.x + 8 * s, r.y + 6 * s, v.c_str(), 0xFFD23C); }
+        if (hint) {
+            std::string v = T[S_INTRO]; v.replace(v.find("%s"), 2, pad ? T[S_BTN + PadMap::kStart] : "Esc"); float w = width(v.c_str()) + 16 * s; skipBox = {dst.x + dst.w - w - 8 * s, std::max(dst.y, area.y) + (now < barUntil ? 34 : 8) * s, w, 20 * s};
+            SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND); SDL_SetRenderDrawColor(ren, 24, 14, 52, 200); SDL_RenderFillRect(ren, &skipBox); SDL_SetRenderDrawColor(ren, 190, 90, 255, 255); SDL_RenderRect(ren, &skipBox); text(skipBox.x + 8 * s, skipBox.y + 6 * s, v.c_str(), 0xFFFFFF);
+        }
         if (Machine::Cursor c; padMode) {
             if (m && !menu && m->hostCursor() && m->cursor(c)) { float k = dst.w / 320, ky = dst.h / m->frameH; for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) { int bit = 0x8000 >> x; bool ink = c.ink[y] & bit; if (!ink && (c.keep[y] & bit)) continue; uint8_t v = ink ? 255 : 0; SDL_SetRenderDrawColor(ren, v, v, v, 255); SDL_FRect f{dst.x + (gx - c.hx + x) * k, dst.y + (gy - c.hy + y) * ky, k + 0.5f, ky + 0.5f}; SDL_RenderFillRect(ren, &f); } }
         }

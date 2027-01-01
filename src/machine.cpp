@@ -56,7 +56,7 @@ bool Machine::boot(const fs::path& game, const fs::path& save, string& err, cons
     fclose(f);
     { // the routine that paints the mouse pointer -> "F1 FB ; RETF", the front end shows a real pointer instead
         uint8_t* p = &cpu.mem[ld * 16 + 0x130BC]; static const uint8_t sig[] = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x2A, 0x8B, 0x46, 0x0E, 0x2B, 0x46, 0x0A};
-        if (!memcmp(p, sig, sizeof sig)) { p[0] = 0xF1; p[1] = 0xFB; p[2] = 0xCB; curPatched_ = true; } }
+        if (!memcmp(p, sig, sizeof sig)) { p[0] = 0xF1; p[1] = 0xFB; p[2] = 0xCB; curPatched_ = intro = true; } }
     if (pack_.ok && !lang_.empty()) { std::vector<uint8_t> x; if (FILE* q = fopen(exe.string().c_str(), "rb")) { x.resize(0x4C000); x.resize(fread(x.data(), 1, x.size(), q)); fclose(q); } initWords(x, ld); }
     SW(psp_, 0, 0x20CD); SW(psp_, 2, psp_ + all); SW(psp_, 0x2C, env); SW(psp_, 0x32, 20); SW(psp_, 0x34, 0x18); SW(psp_, 0x36, psp_); memset(&cpu.mem[psp_ * 16 + 0x18], 0xff, 20); cpu.mem[psp_ * 16 + 0x80] = 0; cpu.mem[psp_ * 16 + 0x81] = 13;
     for (int i = 0; i < 5; i++) { files_[i] = std::make_shared<File>(); files_[i]->dev = true; }
@@ -245,6 +245,7 @@ void Machine::dos() {
         string n = str(ds, dx); fs::path p = resolve(n, create || (mode & 3)); if (trace) fprintf(stderr, "open %s -> %s\n", n.c_str(), p.string().c_str());
         fs::path fin; if (create && p.extension() == ".SAV") { fin = p; p += ".part"; } // saved games appear only once completely written
         FILE* f = p.empty() ? nullptr : fopen(p.string().c_str(), create ? "wb+" : mode & 3 ? "rb+" : "rb"); if (!f) { unk("missing file " + n); ret(false, 2); return; }
+        if (intro && n.find("HOBO_01.FNT") != string::npos) { intro = false; if (skipIntro) { keys_.clear(); SW(0, 0x41A, W(0, 0x41C)); } } // the font of the game itself: the opening is over, no skipping key may reach what comes next
         int h = 5; while (files_.count(h)) h++; files_[h] = std::make_shared<File>(); files_[h]->f = f; if (!fin.empty()) { files_[h]->part = p; files_[h]->final = fin; files_[h]->done = &onSaved; } ret(true, h); };
     switch (ah) {
     case 0x02: if (trace) fputc(cpu.b(2), stderr); break; case 0x09: if (trace) for (uint16_t o = dx; cpu.rd(ds, o, 1) != '$'; o++) fputc(cpu.rd(ds, o, 1), stderr); break;

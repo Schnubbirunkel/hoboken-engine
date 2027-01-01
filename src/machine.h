@@ -33,6 +33,7 @@ public:
     bool hostCursor() const { return curPatched_; }     // true when the front end has to draw the pointer
     bool cursor(Cursor& c);                             // false = hidden
     std::function<void(const std::string&)> onSaved, onDeleted;  // saved game slots
+    bool intro = false, skipIntro = false;              // the opening runs; skipIntro: the front end is skipping it
     bool finished() const { return done_; }
     std::string status() const;
     void key(uint8_t scan, bool down, uint8_t ascii = 0);  // ascii: character from the host keyboard layout

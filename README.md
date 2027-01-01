@@ -53,6 +53,8 @@ Alles lässt sich umbelegen: `F12` (oder Select) > „Controller“. Dort bekomm
 | Rechten Stick drücken | Esc |
 | Select | Einstellungen |
 
+Während des Intros überspringt Start den ganzen Vorspann. Mit der Tastatur geht das mit `Esc`, mit der Maus über den Knopf „Intro überspringen“ oben rechts.
+
 Select und Start zusammen öffnen die Einstellungen immer, auch wenn kein Knopf mehr damit belegt ist.
 
 ## Roland MT-32
