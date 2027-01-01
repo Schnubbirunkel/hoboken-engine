@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <cstring>
+#include <tuple>
 #include <utility>
 #include <vector>
 #ifdef _MSC_VER
@@ -54,6 +55,12 @@ struct Cpu {
     bool woken() const { return disturbed; }
     bool resting() const { return ip == restIp && fl == restFl && !memcmp(restR, r, sizeof r) && !memcmp(restS, s, sizeof s); }
     void touched() { spoilt = true; }                   // something happened that the registers and memory do not show
+    // Runs part of the program on the side: afterwards registers, memory and time are as before. May be called from hle().
+    template <class F> void aside(F run) {
+        std::vector<uint8_t> m = mem; uint32_t r0[8]; uint16_t s0[6]; memcpy(r0, r, sizeof r); memcpy(s0, s, sizeof s); auto keep = std::make_tuple(ip, fl, cycles, halted, fault, faultOp, rdTop, wrTop, guarded, disturbed, watch, opz, a32, segov, rep, mod, reg, rm, es_, eo);
+        rdTop = wrTop = 0x9FFF0; guarded = watch = false; run();
+        memcpy(mem.data(), m.data(), m.size()); memcpy(r, r0, sizeof r); memcpy(s, s0, sizeof s); std::tie(ip, fl, cycles, halted, fault, faultOp, rdTop, wrTop, guarded, disturbed, watch, opz, a32, segov, rep, mod, reg, rm, es_, eo) = keep;
+    }
     int burst(int n, const uint8_t& irr, const uint16_t& pend, const bool& done);
 private:
     uint32_t rdTop = 0x9FFF0, wrTop = 0x9FFF0; uint32_t restR[8] = {}, restFl = 0; uint16_t restS[6] = {}, restIp = 0; bool guarded = false, disturbed = false;

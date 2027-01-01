@@ -121,7 +121,7 @@ void Machine::runCycles(uint64_t n) {
 }
 // ---------------------------------------------------------------- ports
 uint32_t Machine::in(uint16_t p, int z) { cpu.touched(); uint32_t v = 0; for (int i = 0; i < z; i++) v |= in8(p + i) << (8 * i); return v; }
-void Machine::out(uint16_t p, uint32_t v, int z) { cpu.touched(); for (int i = 0; i < z; i++) out8(p + i, v >> (8 * i)); }
+void Machine::out(uint16_t p, uint32_t v, int z) { cpu.touched(); if (aside_) return; for (int i = 0; i < z; i++) out8(p + i, v >> (8 * i)); }
 uint32_t Machine::in8(uint16_t p) {
     switch (p) {
     case 0x20: return irr_; case 0x21: return pic_; case 0x60: return scan_; case 0x61: return 0x20 | (cpu.cycles / 400 & 1) << 4; case 0x64: return 0x14;
@@ -282,6 +282,7 @@ void Machine::dos() {
     }
 }
 bool Machine::hle(uint8_t n) {
+    if (aside_) { uint8_t ah = cpu.b(4); if (n == 0x10 || n == 0x33) { asideBad_ |= n == 0x10; return true; } if (n == 0x16 || n == 0x20 || n == 0xF5 || (n == 0x21 && (ah < 0x19 || ah == 0x3C || ah == 0x40 || ah == 0x41 || ah == 0x4C || ah == 0x56 || ah == 0x5B))) { asideBad_ = true; return true; } } // see look()
     if (n == 0xF5) { if (screenLoop()) cpu.touched(); return true; }
     if (!(n == 0x16 && (cpu.b(4) & 0xEF) == 1) && !(n == 0x21 && (cpu.b(4) == 0x2A || cpu.b(4) == 0x2C)) && !(n == 0x33 && (cpu.w(AX) == 3 || (cpu.w(AX) == 0xB && !mdx_ && !mdy_) || (cpu.w(AX) == 5 && !press_[cpu.w(BX) & 1][0]) || (cpu.w(AX) == 6 && !rel_[cpu.w(BX) & 1][0])))) cpu.touched(); // only looking at keyboard, mouse and clock is waiting
    

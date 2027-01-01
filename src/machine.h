@@ -48,7 +48,7 @@ public:
     void mouse(int x, int y, int buttons);              // game pixels, bit0 left, bit1 right
     bool trace = false; std::map<std::string, int> unknown;
     uint8_t vread(uint32_t a) override { cpu.touched(); return vga.read(a); }
-    void vwrite(uint32_t a, uint8_t v) override { vga.write(a, v); }
+    void vwrite(uint32_t a, uint8_t v) override { if (!aside_) vga.write(a, v); }
     uint32_t in(uint16_t port, int size) override; void out(uint16_t port, uint32_t v, int size) override;
     bool hle(uint8_t n) override;
     void frame() override { enterFrame(); }
@@ -73,9 +73,9 @@ private:
     bool curPatched_ = false; uint16_t curDs_ = 0; uint64_t curSeen_ = 0; int dirtyMs_ = 0; void frameTick();
     // extras.cpp: hints and the button for the best gear on the hero screens
     struct Font { std::vector<uint8_t> d; bool load(const fs::path& p); size_t at(char c) const { return size_t(10 + (d[7] == 0xff ? 128 : 0) + (d[8] == 0xff ? 128 : 0)) + size_t(uint8_t(c) - 33) * d[2] * d[6]; } int width(const std::string& s) const; template <class F> void draw(int x, int y, const std::string& s, F dot) const; };
-    Font text_, caps_; bool screens_ = false, pressed_ = false; uint16_t uiBp_ = 0, uiDs_ = 0; int idle_ = 0, wantMs_ = 0, hintX_ = 0, hintY_ = 0, hintH_ = 0; std::string notice_, want_, hint_; uint64_t noticeEnd_ = 0;
+    Font text_, caps_; bool screens_ = false, pressed_ = false; uint16_t uiBp_ = 0, uiDs_ = 0; int idle_ = 0, wantMs_ = 0, hintX_ = 0, hintY_ = 0, hintH_ = 0, hintWrap_ = 206; std::string notice_, want_, hint_; bool hintSide_ = false, aside_ = false, asideBad_ = false, itemOk_ = false; int item_ = 0, itemMs_ = 0, ask_ = 0; std::string itemText_; uint64_t noticeEnd_ = 0;
     uint16_t uiData() const { return uint16_t(uiDs_ - 0x3DA7 + 0x34D3); } void initScreens(const fs::path& exe); void screenCode(std::vector<uint8_t>& b, size_t n, long from); bool screenLoop(); bool screenIdle(); bool button(bool down); int uiHero(); bool hintTick(); void drawHint();
-    uint32_t objAt(int i); int objType(int i); void noFight(); bool objHas(int i, int attr); std::string objName(int i); int gear(int i, int& value); bool objMove(int i, int to, int how); std::vector<int> equipBest(int hero, int box);
+    uint32_t objAt(int i); int objType(int i); void noFight(); bool objHas(int i, int attr); std::string objName(int i); int gear(int i, int& value); int listed(int& list, int& row); std::string look(int i); bool objMove(int i, int to, int how); std::vector<int> equipBest(int hero, int box);
     time_t bootTime_ = 0; int64_t clockSec_ = -1; tm clockTm_{}; tm clock();
     uint16_t allocMem(uint16_t paras, uint16_t& largest); bool resize(uint16_t seg, uint16_t paras, uint16_t& largest);
     void unk(const std::string& s) { unknown[s]++; } bool findNext(); uint32_t in8(uint16_t p); void out8(uint16_t p, uint8_t v);

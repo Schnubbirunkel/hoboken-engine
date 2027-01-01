@@ -11,23 +11,23 @@ constexpr long kAt = 0x8F751;                          // in SLH.EXE, right afte
 constexpr uint16_t kLoop = 0x0DB1, kLoop2 = 0x0DF2;    // return addresses of the calls that the loop makes while nothing happens
 const uint8_t kSig[] = {0x83, 0xC4, 0x08, 0x89, 0x46, 0xF8, 0x3D, 0x02, 0x00, 0x75, 0x20, 0x8E, 0x06, 0xA6, 0x7C}, // add sp, 8; mov [bp-8], ax; ...
     kHook[] = {0xF1, 0xF5, 0x90, 0x90, 0x90, 0x90};
-enum Screen { HeroInfo = 0, Cabinet = 3, Selection = 4, PartyStats = 8 };
+enum Screen { HeroInfo = 0, Shop = 1, Cabinet = 3, Selection = 4, PartyStats = 8 };
 enum { Hand = 0x26, Shooting = 0x27, Armor = 0x28, NotPaid = 0x13, Hiccups = 0x32, Itch = 0x33, Paranoia = 0x34, Radiation = 0x35 }; // attributes of objects
 struct Box { int x, y, w, h; bool has(int px, int py) const { return px >= x && px < x + w && py >= y && py < y + h; } };
 const Box kCondition{162, 49, 152, 10}; Box row(int i) { return {245, 63 + 9 * i, 71, 9}; }
-// "\n" ends a line, a line that starts with '*' is a heading
-struct Words { const char *button, *about, *took, *nothing, *name[4], *cure[4], *shaman, *hurt, *useless, *hurtHow, *fine, *fineHow; };
+// "\n" ends a line, a line that starts with '*' is a heading, one with '~' a remark on how to use something
+struct Words { const char *button, *about, *took, *nothing, *name[4], *cure[4], *shaman, *hurt, *useless, *hurtHow, *fine, *fineHow, *pass, *give; };
 const Words kWords[2] = {
     {"BEST GEAR", "*Best gear\nGives %s the best weapons and armor from the cabinet. What they replace goes back into it.", "*%s now uses\n", "The cabinet holds nothing better for %s.",
      {"Paranoid", "Hiccupping", "Itchy", "Glowing"},
      {"Each rest has a 15% chance of restoring calm.", "Gone after a rest with a 25% chance.", "Gone after a rest with a 50% chance.", "Wears off after a rest, but only with an 8% chance. Until then a rest may not restore health."},
      "A shaman is the better bet, for instance in Hackensack, Yonkers or Bernardsville. He wants money and succeeds 67% to 94% of the time.",
-     "*Run down", "*Useless", "A rest or a shaman restores the lost health.", "*Just Peachy", "Nothing to cure. Enjoy it while it lasts."},
+     "*Run down", "*Useless", "A rest or a shaman restores the lost health.", "*Just Peachy", "Nothing to cure. Enjoy it while it lasts.", "To hand it on, hold it and drag it to another portrait.", "Hold it and drag it to a portrait to hand it over."},
     {"BESTE AUSRÜSTUNG", "*Beste Ausrüstung\nGibt %s die besten Waffen und den besten Schutz aus dem Schrank. Was dadurch ersetzt wird, kommt zurück in den Schrank.", "*%s benutzt jetzt\n", "Im Schrank liegt nichts Besseres für %s.",
      {"Paranoid", "Schluckauf", "Juckreiz", "Strahlt"},
      {"Jede Rast beruhigt die Nerven mit 15% Chance.", "Mit 25% Chance nach einer Rast weg.", "Mit 50% Chance nach einer Rast weg.", "Klingt beim Rasten ab, aber nur mit 8% Chance. Bis dahin bringt eine Rast nicht immer die Gesundheit zurück."},
      "Mehr Erfolg verspricht ein Schamane, etwa in Hackensack, Yonkers oder Bernardsville. Er will Geld und hilft in 67% bis 94% der Fälle.",
-     "*Erschöpft", "*Nutzlos", "Eine Rast oder ein Schamane bringt die verlorene Gesundheit zurück.", "*Pudelwohl", "Nichts zu heilen. Genieß es, solange es hält."}};
+     "*Erschöpft", "*Nutzlos", "Eine Rast oder ein Schamane bringt die verlorene Gesundheit zurück.", "*Pudelwohl", "Nichts zu heilen. Genieß es, solange es hält.", "Zum Weitergeben festhalten und auf ein anderes Porträt ziehen.", "Zum Übergeben festhalten und auf ein Porträt ziehen."}};
 const int kAilment[4] = {Paranoia, Hiccups, Itch, Radiation}; // in the order in which the game names them
 string fill(string t, const string& v) { size_t p = t.find("%s"); return p == string::npos ? t : t.replace(p, 2, v); }
 }
@@ -95,6 +95,7 @@ bool Machine::button(bool down) { // drawn like the others; the game paints over
 // One round of the loop. Returns true when something happened, otherwise the game counts as waiting.
 bool Machine::screenLoop() {
     cpu.w(SP) += 8; uiBp_ = cpu.w(BP); uiDs_ = cpu.s[DS]; uint16_t ev = cpu.w(AX), d = uiData(); bool news = false; // the instructions that the hook replaces
+    if (ask_) { int o = ask_; ask_ = 0; string t = look(o); if (o == item_) { itemText_ = t; itemOk_ = true; } news = true; }
     if (B(d, 0x4906) != Cabinet || vga.mode != 0x13) pressed_ = false;
     else {
         bool over = kButton.has(mx_, my_); if (ev == 1) notice_.clear();
@@ -107,33 +108,59 @@ bool Machine::screenLoop() {
     cpu.w(AX) = ev; SW(cpu.s[SS], uint16_t(uiBp_ - 8), ev); return news;
 }
 // ---------------------------------------------------------------- the hint
+int Machine::listed(int& list, int& line) { // the thing under the mouse in one of the two lists, 0 = none
+    uint16_t d = uiData(); int mode = B(d, 0x4906), y = my_ - int(W(uiDs_, 0x4C08)) - 1; if (y < 0 || my_ > 146 || !(mode == HeroInfo || mode == Selection || mode == Cabinet || mode == Shop)) return 0;
+    if (mx_ >= 4 && mx_ < 147) list = 0; else if (mx_ >= 163 && mx_ < 305 && (mode == Cabinet || mode == Shop)) list = 1; else return 0;
+    int i = y / 9 + W(d, uint16_t(0x4CD8 + 2 * list)); if (i >= int(W(d, uint16_t(0x497C + 2 * list))) || i > 99) return 0; line = my_ - y % 9; int o = W(d, uint16_t(0x49B8 + 400 * list + 4 * i)); return objAt(o) && objType(o) != 6 ? o : 0;
+}
+// The text that LOOK would show. The game puts it together itself, many things have their own code for it; that runs on the side
+// up to the point where the text would appear, and then everything is as before.
+string Machine::look(int i) {
+    string t; auto seg = [&](int s) { return uint16_t(uiDs_ - 0x3DA7 + s); }; const uint8_t* th = &cpu.mem[Cpu::lin(seg(0x238C), 0xB04)]; if (th[0] != 0x9A || th[5] != 0xEA || th[6] || th[7] || th[10] != 0x2E) return t; // the entry of LOOK in the table of overlays
+    auto files = files_; std::vector<std::pair<long, size_t>> at; for (auto& f : files) at.push_back({f.second->f ? ftell(f.second->f) : 0, f.second->got});
+    auto keep = std::make_tuple(opened_, said, unknown, rom_, romAt_, words_, onWords_, nameOf_, ring_, dot_, names_, done_, exit_, find_, findPos_, psp_, dtaS_, dtaO_, clockAt_, curDs_);
+    aside_ = true; asideBad_ = false;
+    cpu.aside([&] {
+        cpu.fl &= ~uint32_t(IF); cpu.w(SP) -= 64; cpu.push(uint16_t(i)); cpu.push(0xF000); cpu.push(0xFFF0); cpu.s[CS] = seg(0x238C); cpu.ip = 0xB04; const uint16_t show = seg(0x228C);
+        for (int n = 0; n < 3000000 && !asideBad_ && !done_ && !cpu.fault && !cpu.halted && !(cpu.s[CS] == 0xF000 && cpu.ip == 0xFFF0); n++) { if (cpu.s[CS] == show && cpu.ip == 0xFB2) { const char* p = reinterpret_cast<const char*>(&cpu.mem[Cpu::lin(uiData(), 0x391A)]); t.assign(p, strnlen(p, 1200)); break; } cpu.step(); } });
+    aside_ = false; files_ = files; size_t k = 0; for (auto& f : files_) { if (f.second->f) fseek(f.second->f, at[k].first, SEEK_SET); f.second->got = at[k++].second; }
+    std::tie(opened_, said, unknown, rom_, romAt_, words_, onWords_, nameOf_, ring_, dot_, names_, done_, exit_, find_, findPos_, psp_, dtaS_, dtaO_, clockAt_, curDs_) = keep;
+    string u; for (char c : t) if (c == 0x14 || c == '\n') { if (!u.empty() && u.back() != '\n') u += '\n'; } else if (uint8_t(c) >= 32) u += c; while (!u.empty() && (u.back() == '\n' || u.back() == ' ')) u.pop_back(); return u;
+}
 bool Machine::screenIdle() { // is the loop waiting for input, or has the game opened something on top?
     uint16_t bp = cpu.w(BP), ss = cpu.s[SS]; if (ss != uiDs_) return false; auto ours = [&](uint16_t cs) { return !memcmp(&cpu.mem[Cpu::lin(cs, kLoop)], kHook, sizeof kHook); }; if (bp == uiBp_) return ours(cpu.s[CS]);
     for (int i = 0; i < 12 && bp && bp < uiBp_; i++) { uint16_t up = W(ss, bp); if (up == uiBp_) { uint16_t ip = W(ss, bp + 2), cs = W(ss, bp + 4); return (ip == kLoop || ip == kLoop2) && ours(cs); } if (up <= bp) break; bp = up; }
     return false;
 }
 bool Machine::hintTick() { // every millisecond; true = the picture has to be drawn again
-    if (!uiBp_) return false; idle_ = screenIdle() ? 80 : std::max(0, idle_ - 1); string t; Box at{}; const Words& q = kWords[german]; uint16_t d = uiData();
+    if (!uiBp_) return false; idle_ = screenIdle() ? 80 : std::max(0, idle_ - 1); string t; Box at{}; int wrap = 206, rest = 200; bool side = false; const Words& q = kWords[german]; uint16_t d = uiData();
     if (idle_ && vga.mode == 0x13 && frameH == 200) {
         int mode = B(d, 0x4906), n = std::min<int>(B(uiDs_, 0x190), 9), hero = 0;
         if (mode == Cabinet) { at = kButton; if (cpu.cycles >= noticeEnd_) notice_.clear(); int i = uiHero(); if (!notice_.empty()) t = notice_; else if (at.has(mx_, my_) && i >= 0 && !pressed_) t = fill(langEncode(q.about), objName(W(uiDs_, 0x1A4 + 2 * i))); }
         else notice_.clear();
         if (mode == HeroInfo || mode == Selection) { at = kCondition; if (at.has(mx_, my_)) { int i = uiHero(); hero = i >= 0 ? W(uiDs_, 0x1A4 + 2 * i) : i == -1 ? W(d, uint16_t(0x4CE0 + 2 * B(d, 0x8D29))) : 0; } }
-        else if (mode == PartyStats) for (int i = 0; i < n; i++) if (row(i).has(mx_, my_)) { at = row(i); hero = W(uiDs_, 0x1A4 + 2 * i); }
+        int list = 0, line = 0, o = mb_ & 1 ? 0 : listed(list, line); if (o != item_) { item_ = o; itemMs_ = 0; itemOk_ = false; ask_ = 0; }
+        if (o) { // what LOOK says about the thing under the mouse, next to the list
+            if (!itemOk_) { if (++itemMs_ == (hint_.empty() ? 300 : 40)) { ask_ = o; wake(); } if (itemMs_ < 1500) return false; } // the loop of the game answers, see screenLoop
+            bool drag = (mode == Cabinet || (mode == HeroInfo && n > 1)) && (objHas(o, Armor) || objHas(o, Hand) || objHas(o, Shooting)); t = itemText_; if (drag) t += (t.empty() ? "*" + objName(o) : "") + "\n~" + langEncode(list || n < 2 ? q.give : q.pass);
+            at = {list ? 7 : 162, line, 0, 0}; wrap = 144; rest = 600; side = true; }
+        if (mode == PartyStats) for (int i = 0; i < n; i++) if (row(i).has(mx_, my_)) { at = row(i); hero = W(uiDs_, 0x1A4 + 2 * i); }
         if (uint32_t a = hero && objType(hero) == 6 ? objAt(hero) : 0) {
             for (int i = 0; i < 4; i++) if (objHas(hero, kAilment[i])) t += (t.empty() ? "*" : "\n*") + langEncode(q.name[i]) + "\n" + langEncode(q.cure[i]); if (!t.empty()) t += "\n" + langEncode(q.shaman);
             int cur = cpu.mem[a + 0x22] | cpu.mem[a + 0x23] << 8, full = cpu.mem[a + 0x20] | cpu.mem[a + 0x21] << 8; if (cur < full || t.empty()) t += (t.empty() ? "" : "\n") + langEncode(cur <= 0 ? q.useless : cur < full ? q.hurt : q.fine) + "\n" + langEncode(cur < full ? q.hurtHow : q.fineHow); }
     }
+    else item_ = ask_ = 0;
     if (t != want_) { want_ = t; wantMs_ = 0; } else if (wantMs_ < 1000) wantMs_++;
-    if (want_ == hint_ || (!want_.empty() && hint_.empty() && notice_.empty() && wantMs_ < 200)) return false; // passing by shows nothing
-    hint_ = want_; hintX_ = at.x; hintY_ = at.y; hintH_ = at.h; return true;
+    if (want_ == hint_ || (!want_.empty() && hint_.empty() && notice_.empty() && wantMs_ < rest)) return false; // passing by shows nothing
+    hint_ = want_; hintX_ = at.x; hintY_ = at.y; hintH_ = at.h; hintWrap_ = wrap; hintSide_ = side; return true;
 }
 void Machine::drawHint() {
-    if (hint_.empty() || frameH != 200) return; struct Line { string s; bool head; }; std::vector<Line> ls; const int wrap = 206; int w = 0;
-    for (size_t p = 0; p <= hint_.size();) { size_t e = hint_.find('\n', p); if (e == string::npos) e = hint_.size(); string l = hint_.substr(p, e - p), cur; p = e + 1; bool head = !l.empty() && l[0] == '*'; if (head) l.erase(0, 1);
-        for (size_t i = 0; i < l.size();) { size_t k = l.find(' ', i); if (k == string::npos) k = l.size(); string word = l.substr(i, k - i), next = cur.empty() ? word : cur + " " + word; i = k + 1; if (!cur.empty() && text_.width(next) > wrap) { ls.push_back({cur, head}); cur = word; } else cur = next; } ls.push_back({cur, head}); }
-    const int step = 9; for (auto& l : ls) w = std::max(w, text_.width(l.s)); w += 11; int h = int(ls.size()) * step + 8, x = std::clamp(hintX_ - 4, 3, 317 - w), y = hintY_ + hintH_ + 3; if (y + h > 198) y = std::max(1, hintY_ - h - 3);
+    if (hint_.empty() || frameH != 200) return; struct Line { string s; char kind; }; std::vector<Line> ls; int wrap = hintWrap_, w = 0; do { ls.clear();
+    for (size_t p = 0; p <= hint_.size();) { size_t e = hint_.find('\n', p); if (e == string::npos) e = hint_.size(); string l = hint_.substr(p, e - p), cur; p = e + 1; char head = !l.empty() && (l[0] == '*' || l[0] == '~') ? l[0] : ' '; if (head != ' ') l.erase(0, 1);
+        for (size_t i = 0; i < l.size();) { size_t k = l.find(' ', i); if (k == string::npos) k = l.size(); string word = l.substr(i, k - i); bool cut = false; if (text_.width(word) > wrap) for (size_t m = word.size() - 1; m > 1 && !cut; m--) if (word[m - 1] == '-' && text_.width(word.substr(0, m)) <= wrap) { word.resize(m); k = i + m; cut = true; }
+            string next = cur.empty() ? word : cur + " " + word; i = cut ? k : k + 1; if (!cur.empty() && text_.width(next) > wrap) { ls.push_back({cur, head}); cur = word; } else cur = next; if (cut) { ls.push_back({cur, head}); cur.clear(); } } ls.push_back({cur, head}); } wrap += 40; } while (ls.size() > 20 && wrap < 320);
+    const int step = 9; for (auto& l : ls) w = std::max(w, text_.width(l.s)); w += 11; int h = int(ls.size()) * step + 8, x = std::clamp(hintX_ - 4, 3, 317 - w), y = hintY_ + hintH_ + 3; if (hintSide_) y = std::clamp(hintY_ - 4, 1, std::max(1, 197 - h)); else if (y + h > 198) y = std::max(1, hintY_ - h - 3);
     auto dot = [&](int px, int py, uint32_t c) { if (px >= 0 && py >= 0 && px < 320 && py < 200) picture[size_t(py * 320 + px)] = 0xFF000000 | c; };
     for (int j = 0; j < h + 2; j++) for (int i = 0; i < w + 2; i++) { if (i >= w || j >= h) { if (i > 1 && j > 1) dot(x + i, y + j, 0); continue; } bool lt = !i || !j, rb = i == w - 1 || j == h - 1; dot(x + i, y + j, lt ? 0xBEBEBE : rb ? 0x6E6E6E : 0x303038); }
-    for (size_t k = 0; k < ls.size(); k++) text_.draw(x + 6, y + 4 + int(k) * step, ls[k].s, [&](int px, int py) { dot(px, py, ls[k].head ? 0xFFFF00 : 0xFFFFFF); });
+    for (size_t k = 0; k < ls.size(); k++) text_.draw(x + 6, y + 4 + int(k) * step, ls[k].s, [&](int px, int py) { dot(px, py, ls[k].kind == '*' ? 0xFFFF00 : ls[k].kind == '~' ? 0x9CCBFF : 0xFFFFFF); });
 }
