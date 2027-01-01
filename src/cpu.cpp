@@ -3,8 +3,11 @@ static inline uint32_t mask(int z) { return z == 4 ? 0xffffffffu : (1u << (8 * z
 static inline uint32_t top(int z) { return 1u << (8 * z - 1); }
 static inline int32_t sx(uint32_t v, int z) { return z == 1 ? int8_t(v) : z == 2 ? int16_t(v) : int32_t(v); }
 static const struct Parity { uint8_t t[256]; Parity() { for (int i = 0; i < 256; i++) { int p = i ^ i >> 4; t[i] = (0x6996 >> (p & 15)) & 1 ? 0 : PF; } } } kPar;
-uint32_t Cpu::rdSlow(uint16_t sg, uint32_t o, int z) { uint32_t v = 0; for (int i = 0; i < z; i++) v |= uint32_t(rb(lin(sg, o + i))) << (8 * i); return v; }
+uint32_t Cpu::rdSlow(uint16_t sg, uint32_t o, int z) { uint32_t v = 0; if (watch) for (int i = 0; i < z; i++) { uint32_t a = lin(sg, o + i); if (made[a] != round) needs[a] = round; }
+    for (int i = 0; i < z; i++) v |= uint32_t(rb(lin(sg, o + i))) << (8 * i); return v; }
 void Cpu::wrSlow(uint16_t sg, uint32_t o, uint32_t v, int z) {
+    if (guarded) { for (int i = 0; i < z; i++) if (needs[lin(sg, o + i)] == round) disturbed = true; for (int i = 0; i < z; i++) wb(lin(sg, o + i), v >> (8 * i)); return; }
+    if (watch) for (int i = 0; i < z; i++) made[lin(sg, o + i)] = round;
     // The overlay manager counts how often each part of the program is used; that alone does not keep a loop from being a waiting one.
     auto usage = [&] { const uint8_t* c = &mem[lin(s[CS], ip - 8)]; static const uint8_t st[] = {0x26, 0x89, 0x1E, 6, 0}; return o == 6 && z == 2 && !memcmp(c + 3, st, 5) && (c[0] == 0x43 || (c[1] == 0x8E && c[2] == 0xC2)); };
     if (watch && !usage()) for (int i = 0; i < z; i++) { uint32_t a = lin(sg, o + i); if ((a >> 16) == 0xA || log.size() > 4000) spoilt = true; else log.push_back({a, mem[a]}); }
@@ -257,8 +260,9 @@ int Cpu::burst(int n, const uint8_t& irr, const uint16_t& pend, const bool& done
     int i = 0; do { one(); i++; } while (i < n && !halted && !fault && !done && !((irr | pend) && (fl & IF))); return i;
 }
 bool Cpu::waiting(int n, uint64_t until, const uint8_t& irr, const uint16_t& pend, const bool& done) {
-    uint32_t r0[8]; uint16_t s0[6], ip0 = 0; uint32_t fl0 = 0; int next = 1, span = 1; bool found = false; watch = true; wrTop = 0; log.clear();
-    auto keep = [&] { memcpy(r0, r, sizeof r); memcpy(s0, s, sizeof s); ip0 = ip; fl0 = fl; log.clear(); spoilt = false; }; keep();
+    auto &r0 = restR; auto &s0 = restS; uint16_t& ip0 = restIp; uint32_t& fl0 = restFl; if (needs.empty()) { needs.resize(0x100000); made.resize(0x100000); } guarded = false;
+    int next = 1, span = 1; bool found = false; watch = true; wrTop = rdTop = 0; log.clear();
+    auto keep = [&] { memcpy(r0, r, sizeof r); memcpy(s0, s, sizeof s); ip0 = ip; fl0 = fl; log.clear(); spoilt = false; round++; }; keep();
     for (int i = 0; i < n && cycles < until;) {
         one(); i++; if (halted || fault || done || ((irr | pend) && (fl & IF))) break;
         if (spoilt) { keep(); next = i + 1; span = 1; continue; }
@@ -268,5 +272,5 @@ bool Cpu::waiting(int n, uint64_t until, const uint8_t& irr, const uint16_t& pen
         }
         if (i == next) { keep(); next += span *= 2; }
     }
-    watch = false; wrTop = 0x9FFF0; return found;
+    watch = false; wrTop = rdTop = 0x9FFF0; return found;
 }

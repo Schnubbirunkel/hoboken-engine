@@ -133,11 +133,11 @@ int main(int argc, char** argv) {
         switch (a) { case A_ENTER: tap(0x1C); break; case A_ESC: tap(1); break; case A_GAMEMENU: tap(0x3C); break; case A_PGUP: tap(0x49); break; case A_PGDN: tap(0x51); break;
         case A_UP: case A_DOWN: case A_LEFT: case A_RIGHT: if (int k = padSteps.change(walking(), SDL_GetTicks())) tap(k); break;
         case A_DATE: { SDL_Time t; SDL_DateTime q; char z[24]; if (SDL_GetCurrentTime(&t) && SDL_TimeToDateTime(t, &q, true)) { snprintf(z, 24, "%04d-%02d-%02d %02d.%02d", q.year, q.month, q.day, q.hour, q.minute); type(z); } break; } } }; // name for a saved game
-    uint64_t last = SDL_GetTicks(), born = last; std::vector<uint32_t> px, a, b; uint32_t shown = ~0u; int lastFilter = -1; SDL_Cursor* cur = nullptr; Machine::Cursor curShape{}; int curPx = 0; bool usingCur = false, redraw = true, padSeen = false; Machine::Cursor padShape{}; uint64_t drawn = 0, eased = 0; float load = 0; uint64_t spent = 0, played = 0;
+    uint64_t last = SDL_GetTicks(), born = last; std::vector<uint32_t> px, a, b; uint32_t shown = ~0u; int lastFilter = -1; SDL_Cursor* cur = nullptr; Machine::Cursor curShape{}; int curPx = 0; bool usingCur = false, redraw = true, padSeen = false, wasPad = false, wasMenu = false; Machine::Cursor padShape{}; uint64_t drawn = 0, eased = 0; float load = 0; uint64_t spent = 0, played = 0;
     while (run) {
         SDL_Event e; float scx = 1, scy = 1; { int ww, wh, pw, ph; SDL_GetWindowSize(win, &ww, &wh); SDL_GetCurrentRenderOutputSize(ren, &pw, &ph); if (ww && wh) { scx = float(pw) / ww; scy = float(ph) / wh; } }
         auto toGame = [&](float x, float y) { if (m) m->mouse(int((x * scx - dst.x) * 320 / dst.w), int((y * scy - dst.y) * m->frameH / dst.h), btn); };
-        while (SDL_PollEvent(&e)) { if (e.type != SDL_EVENT_MOUSE_MOTION || menu || padMode) redraw = true; switch (e.type) {
+        while (SDL_PollEvent(&e)) { if ((e.type >= SDL_EVENT_DISPLAY_FIRST && e.type <= SDL_EVENT_WINDOW_LAST) || e.type == SDL_EVENT_RENDER_TARGETS_RESET || e.type == SDL_EVENT_RENDER_DEVICE_RESET) redraw = true; switch (e.type) {
             case SDL_EVENT_QUIT: run = false; break;
             case SDL_EVENT_GAMEPAD_ADDED: if (!pad) { pad = SDL_OpenGamepad(e.gdevice.which); if (padPage) listPad(); } break;
             case SDL_EVENT_GAMEPAD_REMOVED: if (pad && SDL_GetGamepadID(pad) == e.gdevice.which) { SDL_CloseGamepad(pad); pad = nullptr; held = 0; letGo(); padMode = false; int n = 0; if (SDL_JoystickID* q = SDL_GetGamepads(&n)) { if (n) pad = SDL_OpenGamepad(q[0]); SDL_free(q); } if (padPage) listPad(); } break;
@@ -204,7 +204,8 @@ int main(int argc, char** argv) {
         else { if (usingCur) { SDL_SetCursor(SDL_GetDefaultCursor()); usingCur = false; } if (!SDL_CursorVisible()) SDL_ShowCursor(); } };
         // Nothing new to see: rest instead of drawing the same picture again. Now and then it is drawn anyway.
         if (padMode && m && !menu) { Machine::Cursor c{}; bool on = m->hostCursor() && m->cursor(c); if (on != padSeen || (on && !(c == padShape))) redraw = true; padSeen = on; padShape = c; } // the pointer is part of the picture here
-        if (m && !menu && auto_.empty() && !redraw && m->frameId == shown && now >= barUntil && !(upd.state() == Updater::Available && !barUntil) && !updateNow && now - drawn < 250) { pointer(); SDL_Delay(5); continue; }
+        if (padMode != wasPad || menu != wasMenu) redraw = true; wasPad = padMode; wasMenu = menu; // a controller reports all the time, that alone changes nothing on the screen
+        if (m && !menu && auto_.empty() && !redraw && m->frameId == shown && now >= barUntil && !(upd.state() == Updater::Available && !barUntil) && !updateNow && now - drawn < 250) { pointer(); SDL_Delay(8); continue; }
         redraw = false; drawn = now;
         int pw, ph; SDL_GetCurrentRenderOutputSize(ren, &pw, &ph); SDL_Rect safe{0, 0, 0, 0}; SDL_GetWindowSafeArea(win, &safe); // keeps the picture below a notch
         SDL_FRect area{safe.x * scx, safe.y * scy, safe.w * scx, safe.h * scy}; if (safe.w <= 0) area = {0, 0, float(pw), float(ph)};

@@ -90,22 +90,25 @@ bool Machine::cursor(Cursor& c) {
     c.hx = int16_t(cpu.rd(curDs_, 0x6EC6, 2)); c.hy = int16_t(cpu.rd(curDs_, 0x6EC8, 2)); return true;
 }
 void Machine::runCycles(uint64_t n) {
-    uint64_t end = cpu.cycles + n; waits_ = false;
+    uint64_t end = cpu.cycles + n;
     while (cpu.cycles < end && !done_ && !cpu.fault) {
         if (cpu.cycles >= nextTick_) { irq(0); uint64_t per = uint64_t(pit_) * kCyclesPerMs / 1193; nextTick_ += per; if (nextTick_ < cpu.cycles) nextTick_ = cpu.cycles + per; }
         while (cpu.cycles >= nextMs_) { nextMs_ += kCyclesPerMs; if (audio.tick(cpu.mem.data())) irq(5); if (audio.mpu.irq) irq(2); frameTick(); }
         if (!keys_.empty() && !(irr_ & 2) && !(isr_ & 2)) { scan_ = keys_.front(); asc_ = keys_.front() >> 8; keys_.pop_front(); irq(1); }
-        // When the game only waits, go straight to the next event. The wait goes on until an interrupt comes or the clock it reads moves on.
-        uint64_t ev = std::min(end, std::min(nextTick_, nextMs_));
-        if (waits_) { if (!(irr_ & ~pic_) && !pend_ && cpu.cycles < clockAt_) { cpu.cycles = std::max(cpu.cycles, ev); continue; } waits_ = false; }
-        if (cpu.cycles >= nextLook_ && !cpu.halted && !((irr_ | pend_) && (cpu.fl & IF))) {
-            clockAt_ = ~0ull; waits_ = cpu.waiting(kCyclesPerMs, ev, irr_, pend_, done_); if (waits_) { lookGap_ = 4000; continue; }
+        // When the game only waits, go straight to the next event. The wait goes on until an interrupt changes something that the loop looks at, or the clock it reads moves on.
+        uint64_t ev = std::min(end, std::min(nextTick_, nextMs_)); bool due = (irr_ & ~pic_) || pend_;
+        if (rests_ && cpu.woken()) { rests_ = false; cpu.guard(false); }
+        if (rests_ && !due && cpu.resting()) { rests_ = false; cpu.guard(false); waits_ = true; }
+        if (waits_ && cpu.cycles >= clockAt_) waits_ = false;
+        if (waits_) { if (!due) { cpu.cycles = std::max(cpu.cycles, ev); continue; } waits_ = false; rests_ = true; cpu.guard(true); }
+        if (cpu.cycles >= nextLook_ && !rests_ && !cpu.halted && !((irr_ | pend_) && (cpu.fl & IF))) {
+            clockAt_ = ~0ull; waits_ = cpu.waiting(16000, ev, irr_, pend_, done_); if (waits_) { lookGap_ = 4000; continue; }
             nextLook_ = cpu.cycles + lookGap_; if (cpu.cycles < ev) lookGap_ = std::min<uint32_t>(lookGap_ * 2, 400000); continue;
         }
         for (int i = 0; i < 64 && !cpu.fault && !done_;) {
             if ((irr_ | pend_) && (cpu.fl & IF)) service();
             if (cpu.halted) { cpu.cycles = std::min(end, std::max(std::min(nextTick_, nextMs_), cpu.cycles + 1)); cpu.halted = false; break; }
-            i += cpu.burst(64 - i, irr_, pend_, done_);
+            i += cpu.burst(rests_ ? 1 : 64 - i, irr_, pend_, done_); if (rests_ && (cpu.woken() || cpu.resting())) break;
         }
     }
 }
@@ -145,9 +148,10 @@ void Machine::out8(uint16_t p, uint8_t v) {
     unk("out " + hex(p));
 }
 // ---------------------------------------------------------------- input
-void Machine::key(uint8_t sc, bool down, uint8_t a) { keys_.push_back(uint16_t(a << 8 | (down ? sc : sc | 0x80))); }
+void Machine::key(uint8_t sc, bool down, uint8_t a) { wake(); keys_.push_back(uint16_t(a << 8 | (down ? sc : sc | 0x80))); }
 void Machine::mouse(int x, int y, int b) {
     int m = vga.mode == 0x13 ? 2 : 1; x = std::clamp(x * m, mxr_[0], mxr_[1]) / m; y = std::clamp(y, myr_[0], myr_[1]);
+    if (x != mx_ || y != my_ || b != mb_) wake();
     if (x != mx_ || y != my_) { pend_ |= 1; mdx_ += x - mx_; mdy_ += y - my_; mx_ = x; my_ = y; }
     for (int i = 0; i < 2; i++) if ((b ^ mb_) >> i & 1) { bool d = b >> i & 1; pend_ |= (d ? 2 : 4) << (2 * i); auto& q = d ? press_[i] : rel_[i]; q[0]++; q[1] = mx_; q[2] = my_; }
     mb_ = b; pend_ &= cbMask_;
@@ -217,7 +221,7 @@ bool Machine::findNext() {
 static bool wild(const char* p, const char* s) { if (!*p) return !*s; if (*p == '*') { if (p[1] == '.' && !strchr(s, '.')) return wild(p + 2, "") || p[2] == '*'; return wild(p + 1, s) || (*s && wild(p, s + 1)); } return *s && (*p == '?' || *p == *s) && wild(p + 1, s + 1); }
 bool Machine::dosKey(bool) { if (dosExt_) { cpu.b(0) = dosExt_; dosExt_ = 0; return true; } uint16_t h = W(0, 0x41A); if (h == W(0, 0x41C)) return false; uint16_t k = W(0x40, h); SW(0, 0x41A, h + 2 >= 0x3E ? 0x1E : h + 2); cpu.b(0) = k; if (!(k & 255)) dosExt_ = k >> 8; return true; }
 tm Machine::clock() {
-    int64_t sec = int64_t(cpu.cycles / (kCyclesPerMs * 1000ull));
+    int64_t sec = int64_t(cpu.cycles / kClock * kClock / (kCyclesPerMs * 1000ull));
     if (sec != clockSec_) { clockSec_ = sec; time_t t = bootTime_ + sec; tm* q = localtime(&t); if (q) clockTm_ = *q; }
     return clockTm_;
 }
@@ -236,7 +240,7 @@ void Machine::dos() {
     case 0x25: SW(0, al * 4, dx); SW(0, al * 4 + 2, ds); break; case 0x35: cpu.w(BX) = W(0, al * 4); cpu.s[ES] = W(0, al * 4 + 2); break;
     // One clock only: wall time at boot plus emulated time. The game busy-waits on this, so also let time pass per poll.
     case 0x2A: { tm q = clock(); cpu.w(CX) = q.tm_year + 1900; cpu.w(DX) = (q.tm_mon + 1) << 8 | q.tm_mday; cpu.b(0) = q.tm_wday; break; }
-    case 0x2C: { clockAt_ = (cpu.cycles / (kCyclesPerMs * 10) + 1) * (kCyclesPerMs * 10); cpu.cycles += 600; tm q = clock(); cpu.w(CX) = q.tm_hour << 8 | q.tm_min; cpu.w(DX) = q.tm_sec << 8 | (cpu.cycles / (kCyclesPerMs * 10) % 100); break; }
+    case 0x2C: { cpu.cycles += 600; clockAt_ = (cpu.cycles / kClock + 1) * kClock; tm q = clock(); cpu.w(CX) = q.tm_hour << 8 | q.tm_min; cpu.w(DX) = q.tm_sec << 8 | (cpu.cycles / kClock * kClock / (kCyclesPerMs * 10) % 100); break; }
     case 0x30: cpu.w(AX) = 0x0005; cpu.w(BX) = cpu.w(CX) = 0; break; case 0x33: cpu.b(2) = 0; break; case 0x36: cpu.w(AX) = 16; cpu.w(BX) = 0x7fff; cpu.w(CX) = 512; cpu.w(DX) = 0x7fff; break;
     case 0x3C: case 0x5B: open(true, 2); break; case 0x3D: open(false, al); break; case 0x3E: if (file()) { files_.erase(bx); ret(true, al); } else ret(false, 6); break;
     case 0x3F: { File* f = file(); if (!f) { ret(false, 6); break; } if (!f->f) { ret(true, 0); break; } std::vector<uint8_t> b(cx); size_t n = fread(b.data(), 1, cx, f->f); Mpu::fitTracks(b, n); for (size_t i = 0; i < n; i++) cpu.wr(ds, dx + i, b[i], 1); if (cpu.frames && n > 14000 && !memcmp(b.data(), "Headquarters\0Lunch", 18)) nameBlock(ds, dx, int(n)); cpu.cycles += n / 8; ret(true, n); break; }

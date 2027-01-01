@@ -32,7 +32,7 @@ struct Cpu {
     uint8_t rb(uint32_t a) { return (a >> 16) == 0xA ? bus->vread(a) : mem[a]; }
     void wb(uint32_t a, uint8_t v) { if ((a >> 16) == 0xA) bus->vwrite(a, v); else if (a < 0xF0000) mem[a] = v; }
     static uint32_t load(const uint8_t* p, int z) { if (z == 2) { uint16_t v; memcpy(&v, p, 2); return v; } if (z == 1) return *p; uint32_t v; memcpy(&v, p, 4); return v; }
-    HOT uint32_t rd(uint16_t sg, uint32_t o, int z) { o &= 0xffff; uint32_t a = (uint32_t(sg) << 4) + o; if ((a < 0x9FFF0 || (a >= 0xB0000 && a < 0xFFFF0)) && o + z <= 0x10000) return load(mem.data() + a, z); return rdSlow(sg, o, z); }
+    HOT uint32_t rd(uint16_t sg, uint32_t o, int z) { o &= 0xffff; uint32_t a = (uint32_t(sg) << 4) + o; if ((a < rdTop || (a >= 0xB0000 && a < 0xFFFF0)) && o + z <= 0x10000) return load(mem.data() + a, z); return rdSlow(sg, o, z); }
     HOT void wr(uint16_t sg, uint32_t o, uint32_t v, int z) {
         o &= 0xffff; uint32_t a = (uint32_t(sg) << 4) + o;
         if (a < wrTop && o + z <= 0x10000) { uint8_t* p = mem.data() + a; if (z == 2) { uint16_t x = uint16_t(v); memcpy(p, &x, 2); } else if (z == 1) *p = uint8_t(v); else memcpy(p, &v, 4); } else wrSlow(sg, o, v, z);
@@ -49,10 +49,16 @@ struct Cpu {
     // Looks for a loop that only waits: registers and memory return to the same state without touching the hardware.
     // Runs up to n instructions or until the given cycle; true = nothing changes any more until the next interrupt.
     bool waiting(int n, uint64_t until, const uint8_t& irr, const uint16_t& pend, const bool& done);
+    // After waiting() said yes: an interrupt may come and go without waking the loop, as long as it changes nothing that the loop reads.
+    void guard(bool on) { guarded = on; disturbed = false; wrTop = on ? 0 : 0x9FFF0; }
+    bool woken() const { return disturbed; }
+    bool resting() const { return ip == restIp && fl == restFl && !memcmp(restR, r, sizeof r) && !memcmp(restS, s, sizeof s); }
     void touched() { spoilt = true; }                   // something happened that the registers and memory do not show
     int burst(int n, const uint8_t& irr, const uint16_t& pend, const bool& done);
 private:
-    uint32_t wrTop = 0x9FFF0; bool watch = false, spoilt = false; std::vector<std::pair<uint32_t, uint8_t>> log; // writes while looking for a waiting loop
+    uint32_t rdTop = 0x9FFF0, wrTop = 0x9FFF0; uint32_t restR[8] = {}, restFl = 0; uint16_t restS[6] = {}, restIp = 0; bool guarded = false, disturbed = false;
+    std::vector<uint32_t> needs, made; uint32_t round = 0; // per byte: last round in which the loop read it before writing it, or wrote it
+    bool watch = false, spoilt = false; std::vector<std::pair<uint32_t, uint8_t>> log; // writes while looking for a waiting loop
     int opz = 2; bool a32 = false; int segov = -1, rep = 0;
     int mod = 0, reg = 0, rm = 0; uint16_t es_ = 0; uint32_t eo = 0;
     HOT uint32_t fetch(int z) { const uint8_t* p = mem.data() + lin(s[CS], ip); ip += z; return load(p, z); }

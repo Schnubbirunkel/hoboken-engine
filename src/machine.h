@@ -2,6 +2,7 @@
 #include "audio.h"
 #include "cpu.h"
 #include "langpack.h"
+#include <algorithm>
 #include <cstdio>
 #include <ctime>
 #include <deque>
@@ -21,10 +22,10 @@ struct Vga {
 };
 class Machine : public Bus {
 public:
-    static constexpr int kCyclesPerMs = 40000;
+    static constexpr int kCyclesPerMs = 40000; static constexpr uint64_t kClock = kCyclesPerMs * 55; // the DOS clock moves with the timer, every 55 ms
     Cpu cpu; Vga vga; Audio audio;
     bool boot(const fs::path& game, const fs::path& save, std::string& err, const fs::path& lang = {}, const LangPack* pack = nullptr);
-    void runMs(int ms) { runCycles(uint64_t(ms) * kCyclesPerMs); }
+    void runMs(int ms) { uint64_t n = uint64_t(ms) * kCyclesPerMs, skip = std::min(n, ahead_), to = cpu.cycles + n - skip; ahead_ -= skip; if (n > skip) { runCycles(n - skip); if (cpu.cycles > to) ahead_ += cpu.cycles - to; } } // what one call runs too far, the next ones make up for
     void runCycles(uint64_t n);
     // Last completely drawn picture (320 x frameH); avoids showing half-finished screens.
     std::vector<uint32_t> picture = std::vector<uint32_t>(320 * 400); int frameH = 200; uint32_t frameId = 0;
@@ -36,7 +37,7 @@ public:
     std::string status() const;
     void key(uint8_t scan, bool down, uint8_t ascii = 0);  // ascii: character from the host keyboard layout
     bool keysTaken() { return keys_.empty() && cpu.rd(0, 0x41A, 2) == cpu.rd(0, 0x41C, 2); } // the game has read everything typed so far
-    void modifiers(bool shift, bool ctrl, bool alt) { shift_ = (shift_ & ~15) | (shift ? 2 : 0) | (ctrl ? 4 : 0) | (alt ? 8 : 0); cpu.mem[0x417] = shift_; }
+    void modifiers(bool shift, bool ctrl, bool alt) { uint8_t old = shift_; shift_ = (shift_ & ~15) | (shift ? 2 : 0) | (ctrl ? 4 : 0) | (alt ? 8 : 0); cpu.mem[0x417] = shift_; if (shift_ != old) wake(); }
     void mouse(int x, int y, int buttons);              // game pixels, bit0 left, bit1 right
     bool trace = false; std::map<std::string, int> unknown;
     uint8_t vread(uint32_t a) override { cpu.touched(); return vga.read(a); }
@@ -50,7 +51,7 @@ private:
         ~File() { if (f) fclose(f); if (!part.empty()) { std::error_code ec; fs::rename(part, final, ec); if (!ec && done && *done) (*done)(final.filename().string()); } } };
     fs::path game_, save_, lang_; std::map<int, std::shared_ptr<File>> files_; bool done_ = false; int exit_ = 0;
     uint16_t psp_ = 0, dtaS_ = 0, dtaO_ = 0x80; std::vector<fs::path> find_; size_t findPos_ = 0;
-    uint32_t pit_ = 65536; int pitLatch_ = -1; bool pitHi_ = false, pitRd_ = false; uint64_t nextTick_ = 0, nextMs_ = 0, nextLook_ = 0, clockAt_ = 0; uint32_t lookGap_ = 4000; bool waits_ = false; uint8_t pic_ = 0, irr_ = 0, isr_ = 0;
+    uint64_t ahead_ = 0; uint32_t pit_ = 65536; int pitLatch_ = -1; bool pitHi_ = false, pitRd_ = false; uint64_t nextTick_ = 0, nextMs_ = 0, nextLook_ = 0, clockAt_ = 0; uint32_t lookGap_ = 4000; bool waits_ = false, rests_ = false; void wake() { waits_ = rests_ = false; cpu.guard(false); } uint8_t pic_ = 0, irr_ = 0, isr_ = 0;
     std::deque<uint16_t> keys_; uint8_t scan_ = 0, asc_ = 0, shift_ = 0; bool ext_ = false;
     int mx_ = 160, my_ = 100, mb_ = 0, mxr_[2] = {0, 639}, myr_[2] = {0, 199}, mdx_ = 0, mdy_ = 0; uint16_t cbMask_ = 0, cbS_ = 0, cbO_ = 0, pend_ = 0; bool inCb_ = false;
     int press_[2][3] = {}, rel_[2][3] = {}; uint32_t cbR_[8]; uint16_t cbSg_[6];
