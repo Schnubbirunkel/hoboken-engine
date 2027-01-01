@@ -257,7 +257,7 @@ void Machine::dos() {
     }
 }
 bool Machine::hle(uint8_t n) {
-    if (!(n == 0x16 && (cpu.b(4) & 0xEF) == 1) && !(n == 0x21 && (cpu.b(4) == 0x2A || cpu.b(4) == 0x2C)) && !(n == 0x33 && (cpu.w(AX) == 3 || (cpu.w(AX) == 0xB && !mdx_ && !mdy_)))) cpu.touched(); // only looking at keyboard, mouse and clock is waiting
+    if (!(n == 0x16 && (cpu.b(4) & 0xEF) == 1) && !(n == 0x21 && (cpu.b(4) == 0x2A || cpu.b(4) == 0x2C)) && !(n == 0x33 && (cpu.w(AX) == 3 || (cpu.w(AX) == 0xB && !mdx_ && !mdy_) || (cpu.w(AX) == 5 && !press_[cpu.w(BX) & 1][0]) || (cpu.w(AX) == 6 && !rel_[cpu.w(BX) & 1][0])))) cpu.touched(); // only looking at keyboard, mouse and clock is waiting
    
     switch (n) {
     case 0x08: { uint32_t t = cpu.rd(0, 0x46C, 4) + 1; cpu.wr(0, 0x46C, t, 4); break; }

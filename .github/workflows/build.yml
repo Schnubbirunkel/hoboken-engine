@@ -9,13 +9,13 @@ jobs:
     defaults: { run: { shell: bash } }
     steps:
       - uses: actions/checkout@v5
-        with: { fetch-depth: 2 }
+        with: { fetch-depth: 0 }
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -yqq xvfb libasound2-dev libpulse-dev libpipewire-0.3-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev libegl1-mesa-dev libgles2-mesa-dev libdrm-dev libgbm-dev libdbus-1-dev libudev-dev >/dev/null
       - run: |
-          git worktree add old HEAD~1
+          git worktree add old 0c69663
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
           cmake --build build --config Release --parallel 4 --target hoboken-engine input-test
           cmake -S old -B oldb -DCMAKE_BUILD_TYPE=Release -DFETCHCONTENT_SOURCE_DIR_SDL3="$PWD/build/_deps/sdl3-src" -DFETCHCONTENT_SOURCE_DIR_YMFM="$PWD/build/_deps/ymfm-src" -DFETCHCONTENT_SOURCE_DIR_MUNT="$PWD/build/_deps/munt-src"
