@@ -6,7 +6,7 @@
 #include <string>
 #include <thread>
 #include <vector>
-// Saved games in the player's own Google Drive (hidden app folder). All network work runs on one thread.
+// Saved games in the player's own Google Drive (folder "Hoboken Engine", scope drive.file). All network work runs on one thread.
 class Cloud {
 public:
     enum State { Unavailable, SignedOut, Starting, WaitingForUser, Syncing, Idle, Failed };

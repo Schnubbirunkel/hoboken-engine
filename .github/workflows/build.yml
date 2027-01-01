@@ -41,7 +41,7 @@ jobs:
       - name: Ask Google whether the registration is valid
         if: runner.os == 'Linux' && env.GID != ''
         run: |
-          r=$(curl -s https://oauth2.googleapis.com/device/code --data-urlencode "client_id=$GID" --data-urlencode "scope=https://www.googleapis.com/auth/drive.appdata")
+          r=$(curl -s https://oauth2.googleapis.com/device/code --data-urlencode "client_id=$GID" --data-urlencode "scope=https://www.googleapis.com/auth/drive.file")
           d=$(jq -r '.device_code // empty' <<<"$r"); if [ -z "$d" ]; then echo "::error::Google rejects HOBOKEN_GOOGLE_ID: $(jq -r '.error, .error_description' <<<"$r" | tr '\n' ' ')"; exit 1; fi
           e=$(curl -s https://oauth2.googleapis.com/token --data-urlencode "client_id=$GID" --data-urlencode "client_secret=$GSEC" --data-urlencode "device_code=$d" --data-urlencode "grant_type=urn:ietf:params:oauth:grant-type:device_code" | jq -r .error)
           echo "::notice::Google accepts the id; answer to the secret: $e"; [ "$e" = authorization_pending ]

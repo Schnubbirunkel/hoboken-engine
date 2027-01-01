@@ -55,12 +55,12 @@ Choose *Music device: Roland MT-32* and the folder with your own MT-32 or CM-32L
 
 ## Cloud saves
 
-Players sign in with Google by entering a short code on their phone or computer. Saved games are stored in a hidden app folder of their own Google Drive (`drive.appdata`); the program cannot see any other file. If two devices changed the same slot, both versions are kept. Requires `curl`, which is part of macOS, Windows 10+ and most Linux systems.
+Players sign in with Google by entering a short code on their phone or computer. Saved games are stored in the folder "Hoboken Engine" in their own Google Drive (`drive.file`); the program sees only files it created itself. If two devices changed the same slot, both versions are kept. Requires `curl`, which is part of macOS, Windows 10+ and most Linux systems.
 
 Publishers need their own free OAuth client:
 
 1. In the [Google Cloud Console](https://console.cloud.google.com/) create a project and enable the **Google Drive API**.
-2. Set up the OAuth consent screen (audience *External*) and add the scope `https://www.googleapis.com/auth/drive.appdata`.
+2. Set up the OAuth consent screen (audience *External*) and add the scope `https://www.googleapis.com/auth/drive.file` (Google no longer accepts `drive.appdata` for sign-in with a code).
 3. Create an OAuth client of type **TVs and Limited Input devices**.
 4. On the *Branding* page enter home page, privacy policy and terms of service (here: this repository, [PRIVACY.md](PRIVACY.md), [TERMS.md](TERMS.md)), then publish the app (*In production*). In *Testing*, sign-ins expire after seven days.
 5. For releases store the values as repository secrets `HOBOKEN_GOOGLE_ID` and `HOBOKEN_GOOGLE_SECRET`. To try it locally, put a file `google-client.ini` in the settings folder:

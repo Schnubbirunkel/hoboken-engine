@@ -60,7 +60,7 @@ Eigene Sprachpakete sind Textdateien wie `hoboken-fr.lang`: ins Fenster ziehen, 
 
 ## Cloud-Spielstände
 
-Man meldet sich mit Google an, indem man einen kurzen Code am Handy eingibt. Die Spielstände liegen in einem versteckten App-Ordner des eigenen Google Drive, andere Dateien sieht das Programm nicht. Haben zwei Geräte denselben Stand geändert, bleiben beide erhalten.
+Man meldet sich mit Google an, indem man einen kurzen Code am Handy eingibt. Die Spielstände liegen im Ordner „Hoboken Engine“ des eigenen Google Drive. Das Programm sieht nur Dateien, die es selbst angelegt hat. Haben zwei Geräte denselben Stand geändert, bleiben beide erhalten.
 
 In den fertigen Downloads ist das ab Version 0.5.1 eingerichtet. Wer selbst baut, braucht eine eigene Registrierung bei Google, siehe [Cloud saves](README.en.md#cloud-saves).
 

@@ -70,7 +70,7 @@ Cloud::Resp Cloud::http(const string& method, const string& url, const std::vect
 void Cloud::saveToken() { privateFile(pref_ / "cloud.token", refresh_); }
 void Cloud::doSignIn() {
     const std::vector<string> form = {"Content-Type: application/x-www-form-urlencoded"};
-    Resp r = http("POST", "https://oauth2.googleapis.com/device/code", form, "client_id=" + enc(id_) + "&scope=" + enc("https://www.googleapis.com/auth/drive.appdata")); string dc = field(r.body, "device_code");
+    Resp r = http("POST", "https://oauth2.googleapis.com/device/code", form, "client_id=" + enc(id_) + "&scope=" + enc("https://www.googleapis.com/auth/drive.file")); string dc = field(r.body, "device_code");
     if (r.status != 200 || dc.empty()) { state_ = Failed; return; }
     int wait = std::clamp(atoi(field(r.body, "interval").c_str()), 1, 30); int64_t end = now() + std::max(60, atoi(field(r.body, "expires_in").c_str()));
     { std::lock_guard<std::mutex> l(mx_); code_ = field(r.body, "user_code"); url_ = field(r.body, "verification_url"); } state_ = WaitingForUser;
@@ -91,14 +91,16 @@ bool Cloud::token() {
 }
 bool Cloud::sync() {
     if (!token()) return false; const string api = "https://www.googleapis.com/drive/v3/files", up = "https://www.googleapis.com/upload/drive/v3/files/", auth = "Authorization: Bearer " + access_; std::error_code ec;
-    struct Rem { string id, md5; }; std::map<string, Rem> rem; std::map<string, string> base, loc;
-    Resp r = http("GET", api + "?spaces=appDataFolder&pageSize=1000&orderBy=" + enc("modifiedTime desc") + "&fields=" + enc("files(id,name,md5Checksum)"), {auth}, ""); size_t p = r.body.find("\"files\""); if (r.status != 200 || p == string::npos) return false;
-    while ((p = r.body.find('{', p)) != string::npos) { size_t e = r.body.find('}', p); if (e == string::npos) break; string o = r.body.substr(p, e - p + 1), n = field(o, "name"); if (slot(n) && !rem.count(n)) rem[n] = {field(o, "id"), field(o, "md5Checksum")}; p = e; }
-    { std::ifstream f(pref_ / "cloud.state"); string n, m; while (f >> n >> m) base[n] = m; }
+    struct Rem { string id, md5; }; std::map<string, Rem> rem; std::map<string, string> base, loc; string folder;
+    Resp r = http("GET", api + "?pageSize=1000&q=" + enc("trashed=false") + "&orderBy=" + enc("modifiedTime desc") + "&fields=" + enc("files(id,name,md5Checksum,mimeType)"), {auth}, ""); size_t p = r.body.find("\"files\""); if (r.status != 200 || p == string::npos) return false;
+    while ((p = r.body.find('{', p)) != string::npos) { size_t e = r.body.find('}', p); if (e == string::npos) break; string o = r.body.substr(p, e - p + 1), n = field(o, "name"); if (field(o, "mimeType") == "application/vnd.google-apps.folder") { if (folder.empty()) folder = field(o, "id"); } else if (slot(n) && !rem.count(n)) rem[n] = {field(o, "id"), field(o, "md5Checksum")}; p = e; }
+    { std::ifstream f(pref_ / "cloud.state"); string n, m; while (f >> n >> m) base[n] = m; } if (folder.empty()) base.clear(); // someone threw the whole folder away in Drive: upload again instead of deleting everywhere
     for (auto& e : fs::directory_iterator(saves_, ec)) { string n = u8(e.path().filename()); if (slot(n)) loc[n] = md5hex(slurp(e.path())); }
     auto store = [&] { std::ofstream f(pref_ / "cloud.state", std::ios::trunc); for (auto& b : base) f << b.first << ' ' << b.second << '\n'; };
     auto put = [&](const string& n) { // create an empty entry first, then send the content
-        string id = rem.count(n) ? rem[n].id : ""; if (id.empty()) { Resp q = http("POST", api + "?fields=id", {auth, "Content-Type: application/json"}, "{\"name\":\"" + n + "\",\"parents\":[\"appDataFolder\"]}"); id = field(q.body, "id"); if (q.status != 200 || id.empty()) return false; }
+        string id = rem.count(n) ? rem[n].id : ""; const std::vector<string> json = {auth, "Content-Type: application/json"};
+        if (id.empty() && folder.empty()) { Resp q = http("POST", api + "?fields=id", json, "{\"name\":\"Hoboken Engine\",\"mimeType\":\"application/vnd.google-apps.folder\"}"); folder = field(q.body, "id"); if (q.status != 200 || folder.empty()) return false; }
+        if (id.empty()) { Resp q = http("POST", api + "?fields=id", json, "{\"name\":\"" + n + "\",\"parents\":[\"" + folder + "\"]}"); id = field(q.body, "id"); if (q.status != 200 || id.empty()) return false; }
         Resp q = http("PATCH", up + enc(id) + "?uploadType=media&fields=" + enc("id,md5Checksum"), {auth, "Content-Type: application/octet-stream"}, "", saves_ / n); if (q.status != 200 || field(q.body, "md5Checksum") != loc[n]) return false; rem[n] = {id, loc[n]}; base[n] = loc[n]; store(); return true; };
     auto keep = [&](const string& n) { fs::path b = pref_ / "save-backups"; fs::create_directories(b, ec); fs::copy_file(saves_ / n, b / (std::to_string(now()) + "-" + n), fs::copy_options::overwrite_existing, ec); return !ec; };
     auto get = [&](const string& n) {

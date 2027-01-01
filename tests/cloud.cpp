@@ -1,4 +1,5 @@
 #include "../src/cloud.h"
+#include "../src/net.h"
 #include <SDL3/SDL.h>
 #include <fstream>
 #include <iostream>
@@ -21,6 +22,7 @@ int main(){fs::path R=fs::temp_directory_path()/"hoboken-cloud-test",A=R/"a",B=R
  S(A,"HOBO000.SAV");S(B);ck("delete travels",ls(B/"saves"),"001=AAA 002=BBB ");
  fs::remove(A/"saves/HOBO001.SAV");S(A);ck("lost file comes back",ls(A/"saves"),"001=AAA 002=BBB ");
  fs::remove_all(A/"saves");fs::create_directories(A/"saves");S(A);ck("wiped folder restored",ls(A/"saves"),"001=AAA 002=BBB ");
+ {NetRequest q;q.method="POST";q.url=string(SDL_getenv("HOBOKEN_CLOUD_TEST_URL"))+"/trash";netFetch(q);}S(A);S(B);ck("folder deleted in Drive: saves stay A",ls(A/"saves"),"001=AAA 002=BBB ");ck("folder deleted in Drive: saves stay B",ls(B/"saves"),"001=AAA 002=BBB ");
  ck("backup exists",fs::exists(B/"save-backups")?"y":"n","y");
 #ifndef _WIN32
  char m[16];snprintf(m,16,"%o",(unsigned)fs::status(A/"cloud.token").permissions());ck("token mode",m,"600");
