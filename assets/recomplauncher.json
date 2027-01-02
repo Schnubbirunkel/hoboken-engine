@@ -85,9 +85,14 @@
       "defaults": { "music": "80" }
     },
     {
-      "id": "voice", "label": "Voice & effects", "group": "Sound",
+      "id": "voice", "label": "Voice volume", "group": "Sound",
       "slider": { "key": "voice", "min": 0, "max": 100, "step": 10, "format": "%.0f" },
       "defaults": { "voice": "100" }
+    },
+    {
+      "id": "effects", "label": "Effects volume", "group": "Sound",
+      "slider": { "key": "effects", "min": 0, "max": 100, "step": 10, "format": "%.0f" },
+      "defaults": { "effects": "100" }
     },
     {
       "id": "lang", "label": "Language", "group": "Language",
