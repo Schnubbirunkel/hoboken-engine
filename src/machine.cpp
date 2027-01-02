@@ -68,6 +68,13 @@ string Machine::status() const {
     char b[256]; snprintf(b, 256, "cs:ip=%04X:%04X ss:sp=%04X:%04X ax=%04X bx=%04X cx=%04X dx=%04X mode=%02X chain4=%d psp=%04X exit=%d %s %02X", cpu.s[CS], cpu.ip, cpu.s[SS], cpu.r[SP] & 0xffff, cpu.r[AX] & 0xffff, cpu.r[BX] & 0xffff, cpu.r[CX] & 0xffff, cpu.r[DX] & 0xffff, vga.mode, vga.chain4, psp_, done_ ? exit_ : -1, cpu.fault ? cpu.fault : "", cpu.faultOp);
     return b;
 }
+// The keys for it (R and Alt+R) only work while their icon is showing, and the icons come in two sets that X swaps. Outside a fight R would mean "rest".
+void Machine::autoFight(bool whole) {
+    uint16_t d = uiDs_ ? uiDs_ : cpu.s[SS]; if (cpu.rd(d, 0x31FC, 1) != 1 || !keysTaken()) return;
+    int set = cpu.mem[Cpu::lin(d, 0) - 0x1D], want = whole ? 2 : 1; auto tap = [&](uint8_t c) { key(c, true); key(c, false); };
+    if (set == 3 - want) tap(0x2D);
+    if (whole) key(0x38, true); tap(0x13); if (whole) key(0x38, false);
+}
 // A saved game does not hold the state of a fight, and after a defeat the game forgets to clear it: "You can't rest in the middle of combat", until the program is started again.
 // The values are those that a won fight leaves behind.
 void Machine::noFight() { uint16_t d = cpu.s[SS]; for (int o : {0x2E59, 0x2E63, 0x31F4, 0x31F5, 0x31FC, 0x31FE, 0x31FF, 0x3206, 0x3209, 0x320A}) cpu.wr(d, uint16_t(o), 0, 1); cpu.wr(d, 0x3207, 1, 1); }

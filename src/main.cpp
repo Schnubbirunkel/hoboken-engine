@@ -22,7 +22,7 @@ static fs::path pth(const std::string& s) { return fs::u8path(s); }
 static void loadCfg(Config& c) {
     std::ifstream f(pth(gPref) / "settings.ini"); std::string l;
     while (std::getline(f, l)) { auto e = l.find('='); if (e == std::string::npos) continue; std::string k = l.substr(0, e), v = l.substr(e + 1); if (k == "game") c.game = v; if (k == "mt32roms") c.roms = v; if (c.pad.load(k, v)) continue; for (auto& q : {std::pair<const char*, int*>{"fullscreen", &c.full}, {"aspect", &c.aspect}, {"filter", &c.filter}, {"scanlines", &c.scan}, {"music", &c.music}, {"voice", &c.voice}, {"lang", &c.lang}, {"mt32", &c.mt32}}) if (k == q.first) *q.second = atoi(v.c_str()); }
-    c.aspect = std::clamp(c.aspect, 0, 2); c.filter = std::clamp(c.filter, 0, 2); c.music = std::clamp(c.music, 0, 100); c.voice = std::clamp(c.voice, 0, 100);
+    c.pad.upgrade(); c.aspect = std::clamp(c.aspect, 0, 2); c.filter = std::clamp(c.filter, 0, 2); c.music = std::clamp(c.music, 0, 100); c.voice = std::clamp(c.voice, 0, 100);
     if (c.lang < 0 || c.lang > 3) { c.lang = 0; int n = 0; if (SDL_Locale** q = SDL_GetPreferredLocales(&n)) { if (n) { std::string s = q[0]->language; c.lang = s == "de" ? 1 : s == "fr" ? 2 : s == "es" ? 3 : 0; } SDL_free(q); } }
 }
 static void saveCfg(const Config& c) { std::ofstream f(pth(gPref) / "settings.ini"); f << "game=" << c.game << "\nmt32roms=" << c.roms << "\nmt32=" << c.mt32 << "\nfullscreen=" << (c.keepFull < 0 ? c.full : c.keepFull) << "\naspect=" << c.aspect << "\nfilter=" << c.filter << "\nscanlines=" << c.scan << "\nmusic=" << c.music << "\nvoice=" << c.voice << "\nlang=" << c.lang << "\n" << c.pad.save(); }
@@ -137,7 +137,7 @@ int main(int argc, char** argv) {
         if (a == A_SETTINGS || PadMap::rescue(held, b)) { letGo(); showMenu(true); return; }
         if (!m) { if (b == SDL_GAMEPAD_BUTTON_SOUTH) { if (over) again(); else pick(); } else if (over && b == SDL_GAMEPAD_BUTTON_EAST && SDL_GetTicks() > overAt + 800) run = false; return; }
         live |= 1u << b; clicks();
-        switch (a) { case A_ENTER: tap(0x1C); break; case A_ESC: tap(1); break; case A_GAMEMENU: tap(0x3C); break; case A_PGUP: tap(0x49); break; case A_PGDN: tap(0x51); break;
+        switch (a) { case A_ENTER: tap(0x1C); break; case A_ESC: tap(1); break; case A_GAMEMENU: tap(0x3C); break; case A_PGUP: tap(0x49); break; case A_PGDN: tap(0x51); break; case A_AUTO: m->autoFight(false); break; case A_AUTOALL: m->autoFight(true); break;
         case A_UP: case A_DOWN: case A_LEFT: case A_RIGHT: if (int k = padSteps.change(walking(), SDL_GetTicks())) tap(k); break;
         case A_DATE: { SDL_Time t; SDL_DateTime q; char z[24]; if (SDL_GetCurrentTime(&t) && SDL_TimeToDateTime(t, &q, true)) { snprintf(z, 24, "%04d-%02d-%02d %02d.%02d", q.year, q.month, q.day, q.hour, q.minute); type(z); } break; } } }; // name for a saved game
     uint64_t last = SDL_GetTicks(), born = last; std::vector<uint32_t> px, a, b; uint32_t shown = ~0u; int lastFilter = -1; SDL_Cursor* cur = nullptr; Machine::Cursor curShape{}; int curPx = 0; bool usingCur = false, redraw = true, padSeen = false, wasPad = false, wasMenu = false; Machine::Cursor padShape{}; uint64_t drawn = 0, eased = 0; float load = 0; uint64_t spent = 0, played = 0, noted = 0;

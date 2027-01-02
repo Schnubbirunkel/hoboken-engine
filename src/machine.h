@@ -39,6 +39,7 @@ public:
     std::string status() const;
     std::string said;                                   // the last text that the program wrote to the DOS screen, normally none
     bool failed() const { return cpu.fault || exit_ == 255 || !said.empty(); } // the game gave up by itself
+    void autoFight(bool whole);                         // the game's own automatic fighting, for one round or to the end; does nothing outside a fight
     bool defeated();                                    // nobody in the party can fight any more
     std::string report();                               // for the log: processor, last files, unknown calls
     void release() { mouse(mx_, my_, 0); }              // lets go of the mouse buttons
