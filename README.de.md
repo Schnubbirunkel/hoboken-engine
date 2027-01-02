@@ -20,7 +20,7 @@ Alle Versionen liegen auf der [Release-Seite](https://github.com/Schnubbirunkel/
 
 Ab Version 0.8.3 bestätigt GitHub mit einer Signatur, woher jeder Download stammt. So lässt sich prüfen, dass eine Datei hier aus diesem Quellcode gebaut wurde: `gh attestation verify <Datei> -R Schnubbirunkel/hoboken-engine`
 
-Dann den Ordner mit `SLH.EXE` auswählen oder ins Fenster ziehen. `F11` oder `Alt+Enter` schaltet das Vollbild um, `F12` öffnet die Einstellungen. Der Spielordner wird nie verändert.
+Dann den Ordner mit `SLH.EXE` auswählen oder ins Fenster ziehen. `F11` oder `Alt+Enter` schaltet das Vollbild um, `F9` öffnet die Einstellungen. Der Spielordner wird nie verändert.
 
 ![Einstellungen](docs/de/settings.png)
 
@@ -28,11 +28,11 @@ Dann den Ordner mit `SLH.EXE` auswählen oder ins Fenster ziehen. `F11` oder `Al
 
 ![Erfolge](docs/de/achievements.png)
 
-Es gibt 20 Erfolge. `F12` > „Erfolge“ zeigt sie mit deinem Fortschritt. Lädst du einen älteren Spielstand, werden alle freigeschaltet, die er schon enthält. Drei hinterlassen keine Spur im Spielstand und zählen erst ab Version 0.9.0: die Pizzaschachtel, das Selbstgespräch und die Niederlage. In [RecompLauncher](https://recomplauncher.com/game/hoboken-engine) zählen sie auch für dein Profil dort.
+Es gibt 20 Erfolge. `F9` > „Erfolge“ zeigt sie mit deinem Fortschritt. Lädst du einen älteren Spielstand, werden alle freigeschaltet, die er schon enthält. Drei hinterlassen keine Spur im Spielstand und zählen erst ab Version 0.9.0: die Pizzaschachtel, das Selbstgespräch und die Niederlage. In [RecompLauncher](https://recomplauncher.com/game/hoboken-engine) zählen sie auch für dein Profil dort.
 
 ## Updates
 
-Die App sucht beim Start und danach alle sechs Stunden auf GitHub nach einer neuen Version und zeigt sie oben rechts an. Unter `F12` > „Update“ lädt ein Klick sie herunter, prüft die Prüfsumme, tauscht die App aus und startet sie neu. Version 0.3.1 kann das noch nicht. RecompLauncher wird erkannt (`RECOMPLAUNCHER=1`): Dort ist der Updater aus, und Einstellungen und Spielstände liegen im Datenordner des Launchers. Bild, Ton und Sprache lassen sich direkt auf der Spielseite im Launcher einstellen. Andere Launcher, die Updates selbst verwalten, schalten das mit `--no-update` oder der Umgebungsvariable `HOBOKEN_NO_UPDATE=1` ab.
+Die App sucht beim Start und danach alle sechs Stunden auf GitHub nach einer neuen Version und zeigt sie oben rechts an. Unter `F9` > „Update“ lädt ein Klick sie herunter, prüft die Prüfsumme, tauscht die App aus und startet sie neu. Version 0.3.1 kann das noch nicht. RecompLauncher wird erkannt (`RECOMPLAUNCHER=1`): Dort ist der Updater aus, und Einstellungen und Spielstände liegen im Datenordner des Launchers. Bild, Ton und Sprache lassen sich direkt auf der Spielseite im Launcher einstellen. Andere Launcher, die Updates selbst verwalten, schalten das mit `--no-update` oder der Umgebungsvariable `HOBOKEN_NO_UPDATE=1` ab.
 
 ## Was drin ist
 
@@ -62,7 +62,7 @@ Die App sucht beim Start und danach alle sechs Stunden auf GitHub nach einer neu
 
 ![Controller](docs/de/controller.png)
 
-Alles lässt sich umbelegen: `F12` (oder Select) > „Controller“. Dort bekommt jeder Knopf seine Aktion, und für die Sticks gibt es Aufgabe (Mauszeiger, Laufen, aus), Tempo, Totzone und Ansprechverhalten. Ein Druck auf einen Knopf springt zu seiner Zeile, links/rechts ändert sie. Die Voreinstellung:
+Alles lässt sich umbelegen: `F9` (oder Select) > „Controller“. Dort bekommt jeder Knopf seine Aktion, und für die Sticks gibt es Aufgabe (Mauszeiger, Laufen, aus), Tempo, Totzone und Ansprechverhalten. Ein Druck auf einen Knopf springt zu seiner Zeile, links/rechts ändert sie. Die Voreinstellung:
 
 | Eingabe | Wirkung |
 |---|---|
@@ -87,7 +87,7 @@ Wähle „Musikgerät: Roland MT-32“ und den Ordner mit deinen eigenen ROM-Dat
 
 ## Deutsche Übersetzung
 
-Mit `F12` > „Sprache“ > Deutsch und einem Neustart des Spiels sind die Spieltexte deutsch, mit Umlauten, Artikeln und Fällen. Die Namen der Helden und Gegner sowie Knöpfe, die im Original Bilder sind (SYSTEM, HERO, DONE …), bleiben englisch.
+Mit `F9` > „Sprache“ > Deutsch und einem Neustart des Spiels sind die Spieltexte deutsch, mit Umlauten, Artikeln und Fällen. Die Namen der Helden und Gegner sowie Knöpfe, die im Original Bilder sind (SYSTEM, HERO, DONE …), bleiben englisch.
 
 Die Übersetzung liegt verschlüsselt in [lang/de.pack](lang/de.pack). Der Schlüssel wird aus der Datei `HOBOSTR.DAT` deiner eigenen Spielkopie berechnet. Ohne das Spiel lässt sie sich weder lesen noch laden.
 

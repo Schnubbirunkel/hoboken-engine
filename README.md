@@ -24,7 +24,7 @@ The [release page](https://github.com/Schnubbirunkel/hoboken-engine/releases/lat
 
 From version 0.8.3 on, GitHub signs where each download comes from. To check that a file was built here from this source: `gh attestation verify <file> -R Schnubbirunkel/hoboken-engine`
 
-Then choose the folder that contains `SLH.EXE`, or drop it on the window. `F11` or `Alt+Enter` toggles fullscreen, `F12` opens the settings. The game folder is never changed.
+Then choose the folder that contains `SLH.EXE`, or drop it on the window. `F11` or `Alt+Enter` toggles fullscreen, `F9` opens the settings. The game folder is never changed.
 
 ![Settings](docs/settings.png)
 
@@ -34,15 +34,15 @@ Settings: aspect ratio (4:3 as on original monitors, or pixel perfect with whole
 
 ![Achievements](docs/achievements.png)
 
-There are 20 achievements. `F12` > "Achievements" lists them with your progress. Load an older saved game and the ones it already contains are unlocked at once. Three leave no trace in a saved game and only count from version 0.9.0 on: the pizza box, talking to yourself and losing a fight. In [RecompLauncher](https://recomplauncher.com/game/hoboken-engine) they also count for your profile there.
+There are 20 achievements. `F9` > "Achievements" lists them with your progress. Load an older saved game and the ones it already contains are unlocked at once. Three leave no trace in a saved game and only count from version 0.9.0 on: the pizza box, talking to yourself and losing a fight. In [RecompLauncher](https://recomplauncher.com/game/hoboken-engine) they also count for your profile there.
 
 ## Updates
 
-The app looks for a new version on GitHub at start and every six hours and shows it in the top right corner. `F12` > "Update" downloads it, verifies the checksum, replaces the app and restarts it. Version 0.3.1 cannot do this yet. RecompLauncher is detected (`RECOMPLAUNCHER=1`): the updater is off there, and settings and saved games stay in the data folder of the launcher. Picture, sound and language can be set on the game's page in the launcher. Other launchers that manage updates themselves turn it off with `--no-update` or the environment variable `HOBOKEN_NO_UPDATE=1`.
+The app looks for a new version on GitHub at start and every six hours and shows it in the top right corner. `F9` > "Update" downloads it, verifies the checksum, replaces the app and restarts it. Version 0.3.1 cannot do this yet. RecompLauncher is detected (`RECOMPLAUNCHER=1`): the updater is off there, and settings and saved games stay in the data folder of the launcher. Picture, sound and language can be set on the game's page in the launcher. Other launchers that manage updates themselves turn it off with `--no-update` or the environment variable `HOBOKEN_NO_UPDATE=1`.
 
 ## German translation and language packs
 
-A complete German translation is built in: `F12` > "Language" > German, then restart the game. It is stored encrypted in [lang/de.pack](lang/de.pack) with a key computed from `HOBOSTR.DAT` in your own copy. Without the game it can neither be read nor loaded.
+A complete German translation is built in: `F9` > "Language" > German, then restart the game. It is stored encrypted in [lang/de.pack](lang/de.pack) with a key computed from `HOBOSTR.DAT` in your own copy. Without the game it can neither be read nor loaded.
 
 Packs for other languages are text files such as `hoboken-fr.lang`; drop one on the window and restart the game. The format is described in [src/langpack.h](src/langpack.h), and [tools/seal.py](tools/seal.py) seals or opens a pack.
 
@@ -66,7 +66,7 @@ Additions to the original, and one well-hidden feature of it:
 
 ![Controller](docs/controller.png)
 
-Everything can be reassigned: `F12` (or Select) > "Controller". Every button gets its action there, and the sticks have a task (pointer, walk, off), speed, dead zone and response. Pressing a button finds its row, left/right changes it. The defaults:
+Everything can be reassigned: `F9` (or Select) > "Controller". Every button gets its action there, and the sticks have a task (pointer, walk, off), speed, dead zone and response. Pressing a button finds its row, left/right changes it. The defaults:
 
 | Input | Action |
 |---|---|

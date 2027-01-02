@@ -154,7 +154,7 @@ int main(int argc, char** argv) {
             case SDL_EVENT_GAMEPAD_AXIS_MOTION: if (int b = e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER ? PadMap::kLT : e.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER ? PadMap::kRT : 0; b && pad && SDL_GetGamepadID(pad) == e.gaxis.which) { if (e.gaxis.value > 13000) button(b, true); else if (e.gaxis.value < 8000) button(b, false); } break;
             case SDL_EVENT_KEY_DOWN: case SDL_EVENT_KEY_UP: {
                 bool dn = e.key.down; if (dn && !e.key.repeat && (e.key.key == SDLK_F11 || (e.key.key == SDLK_RETURN && (e.key.mod & SDL_KMOD_ALT)))) { full(); break; }
-                if (dn && e.key.key == SDLK_F12) { letGo(); showMenu(!menu); break; }
+                if (dn && e.key.key == SDLK_F9) { letGo(); showMenu(!menu); break; }
                 if (m) m->modifiers(e.key.mod & SDL_KMOD_SHIFT, e.key.mod & SDL_KMOD_CTRL, (e.key.mod & SDL_KMOD_LALT) != 0);
                 if (int bit = e.key.scancode == SDL_SCANCODE_UP ? 1 : e.key.scancode == SDL_SCANCODE_DOWN ? 2 : e.key.scancode == SDL_SCANCODE_LEFT ? 4 : e.key.scancode == SDL_SCANCODE_RIGHT ? 8 : 0; bit && !(menu && dn)) { // arrows: two together = diagonal
                     if (e.key.repeat || (dn && (e.key.mod & SDL_KMOD_GUI))) break;
