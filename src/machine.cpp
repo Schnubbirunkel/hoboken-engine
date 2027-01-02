@@ -71,7 +71,7 @@ string Machine::status() const {
 }
 // The keys for it (R and Alt+R) only work while their icon is showing, and the icons come in two sets that X swaps. Outside a fight R would mean "rest".
 void Machine::autoFight(bool whole) {
-    uint16_t d = uiDs_ ? uiDs_ : cpu.s[SS]; if (cpu.rd(d, 0x31FC, 1) != 1 || !keysTaken()) return;
+    uint16_t d = uiDs_ ? uiDs_ : cpu.s[SS]; if (!cpu.rd(d, 0x31F4, 2) || !keysTaken()) return; // the number of enemies; 0x31FC is only set in the fights of the story
     int set = cpu.mem[Cpu::lin(d, 0) - 0x1D], want = whole ? 2 : 1; auto tap = [&](uint8_t c) { key(c, true); key(c, false); };
     if (set == 3 - want) tap(0x2D);
     if (whole) key(0x38, true); tap(0x13); if (whole) key(0x38, false);
