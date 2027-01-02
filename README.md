@@ -64,13 +64,14 @@ Everything can be reassigned: `F12` (or Select) > "Controller". Every button get
 | Input | Action |
 |---|---|
 | Left stick / right stick | pointer, fast / precise |
-| A or R2 / B or L2 | left click / right click (help) |
-| X | Enter |
-| Y or Start | game system menu (save, restore) |
+| A or R2 / Y or L2 | left click / right click (help) |
+| X / B | Yes (Enter) / No (Esc) |
+| Start | game system menu (save, restore); the game only opens it in rooms, on the map click "SYSTEM" |
 | D-pad | walk, two directions together = diagonal |
-| L1 / R1 | Page Up / Page Down |
+| Hold L1 | slow pointer |
+| R1 | fight one round automatically |
 | Press left stick | type date and time, handy as a name for a saved game |
-| Press right stick | Esc |
+| Press right stick | fight automatically to the end |
 | Select | engine settings |
 
 During the intro, Start skips the whole opening.

@@ -39,6 +39,7 @@ public:
     std::string status() const;
     std::string said;                                   // the last text that the program wrote to the DOS screen, normally none
     bool failed() const { return cpu.fault || exit_ == 255 || !said.empty(); } // the game gave up by itself
+    void autoFight(bool whole);                         // the game's own automatic fighting, for one round or to the end; does nothing outside a fight
     bool defeated();                                    // nobody in the party can fight any more
     std::string report();                               // for the log: processor, last files, unknown calls
     void release() { mouse(mx_, my_, 0); }              // lets go of the mouse buttons
@@ -55,7 +56,7 @@ public:
     void frame() override { enterFrame(); }
     void copying() override;
 private:
-    struct File { FILE* f = nullptr; bool dev = false, exe = false, game = false; size_t got = 0; fs::path part, final; std::function<void(const std::string&)>* done = nullptr;
+    struct File { FILE* f = nullptr; bool dev = false, exe = false, game = false, voc = false; size_t got = 0; fs::path part, final; std::function<void(const std::string&)>* done = nullptr;
         ~File() { if (f) fclose(f); if (!part.empty()) { std::error_code ec; fs::rename(part, final, ec); if (!ec && done && *done) (*done)(final.filename().string()); } } };
     fs::path game_, save_, lang_; std::map<int, std::shared_ptr<File>> files_; bool done_ = false; int exit_ = 0;
     std::deque<std::string> opened_; void say(uint8_t c) { if (trace) fputc(c, stderr); if (!intro && (c >= 32 || c == 10)) { said += char(c); if (said.size() > 400) said.erase(0, 200); } }
@@ -67,6 +68,7 @@ private:
     void irq(int n) { irr_ |= 1 << n; } void service();
     void setCF(bool c); void setZF(bool z); void ret(bool ok, uint16_t ax);
     std::string str(uint16_t s, uint16_t o); fs::path resolve(std::string dos, bool write);
+    std::vector<uint32_t> voc_; std::map<int, float> fxGain_; void soundRead(FILE* f, size_t n, uint32_t at); // HOBO_01.VOC
     void dos(); void mouseInt(); bool bios16(); void video(); bool dosKey(bool echo); void keyIrq(); bool dosChar_ = false; uint8_t dosExt_ = 0;
     // words built into the program: known addresses -> translated copy in the unused ROM area
     std::vector<uint16_t> frameLow_ = std::vector<uint16_t>(65536); LangPack pack_; std::map<uint32_t, uint16_t> words_; uint32_t saveFull_ = 0, saveOver_ = 0; std::map<uint32_t, std::pair<uint16_t, uint16_t>> onWords_; std::map<uint16_t, std::string> nameOf_; uint16_t dg_ = 0, names_ = 0, dot_ = 0, romAt_ = 0x1000, ring_ = 0xE000; std::map<std::string, uint16_t> rom_;

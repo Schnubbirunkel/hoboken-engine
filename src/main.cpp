@@ -15,17 +15,17 @@
 #include "steps.h"
 #include "update.h"
 extern const unsigned char kLangDe[]; extern const size_t kLangDeSize; // lang/de.pack, sealed
-struct Config { std::string game, roms; int mt32 = 0, full = 0, keepFull = -1, aspect = 0, filter = 0, scan = 0, music = 80, voice = 100, lang = -1; PadMap pad; };
+struct Config { std::string game, roms; int mt32 = 0, full = 0, keepFull = -1, aspect = 0, filter = 0, scan = 0, music = 80, voice = 100, fx = -1, lang = -1; PadMap pad; };
 static std::string gPref; static std::mutex gMx; static std::string gPicked; static int gHasPick = 0;
 static std::string u8(const fs::path& p) { auto s = p.u8string(); return std::string(s.begin(), s.end()); }
 static fs::path pth(const std::string& s) { return fs::u8path(s); }
 static void loadCfg(Config& c) {
     std::ifstream f(pth(gPref) / "settings.ini"); std::string l;
-    while (std::getline(f, l)) { auto e = l.find('='); if (e == std::string::npos) continue; std::string k = l.substr(0, e), v = l.substr(e + 1); if (k == "game") c.game = v; if (k == "mt32roms") c.roms = v; if (c.pad.load(k, v)) continue; for (auto& q : {std::pair<const char*, int*>{"fullscreen", &c.full}, {"aspect", &c.aspect}, {"filter", &c.filter}, {"scanlines", &c.scan}, {"music", &c.music}, {"voice", &c.voice}, {"lang", &c.lang}, {"mt32", &c.mt32}}) if (k == q.first) *q.second = atoi(v.c_str()); }
-    c.aspect = std::clamp(c.aspect, 0, 2); c.filter = std::clamp(c.filter, 0, 2); c.music = std::clamp(c.music, 0, 100); c.voice = std::clamp(c.voice, 0, 100);
+    while (std::getline(f, l)) { auto e = l.find('='); if (e == std::string::npos) continue; std::string k = l.substr(0, e), v = l.substr(e + 1); if (k == "game") c.game = v; if (k == "mt32roms") c.roms = v; if (c.pad.load(k, v)) continue; for (auto& q : {std::pair<const char*, int*>{"fullscreen", &c.full}, {"aspect", &c.aspect}, {"filter", &c.filter}, {"scanlines", &c.scan}, {"music", &c.music}, {"voice", &c.voice}, {"effects", &c.fx}, {"lang", &c.lang}, {"mt32", &c.mt32}}) if (k == q.first) *q.second = atoi(v.c_str()); }
+    c.pad.upgrade(); c.aspect = std::clamp(c.aspect, 0, 2); c.filter = std::clamp(c.filter, 0, 2); c.music = std::clamp(c.music, 0, 100); c.voice = std::clamp(c.voice, 0, 100); c.fx = c.fx < 0 ? c.voice : std::min(c.fx, 100); // one control for both until 0.8.4
     if (c.lang < 0 || c.lang > 3) { c.lang = 0; int n = 0; if (SDL_Locale** q = SDL_GetPreferredLocales(&n)) { if (n) { std::string s = q[0]->language; c.lang = s == "de" ? 1 : s == "fr" ? 2 : s == "es" ? 3 : 0; } SDL_free(q); } }
 }
-static void saveCfg(const Config& c) { std::ofstream f(pth(gPref) / "settings.ini"); f << "game=" << c.game << "\nmt32roms=" << c.roms << "\nmt32=" << c.mt32 << "\nfullscreen=" << (c.keepFull < 0 ? c.full : c.keepFull) << "\naspect=" << c.aspect << "\nfilter=" << c.filter << "\nscanlines=" << c.scan << "\nmusic=" << c.music << "\nvoice=" << c.voice << "\nlang=" << c.lang << "\n" << c.pad.save(); }
+static void saveCfg(const Config& c) { std::ofstream f(pth(gPref) / "settings.ini"); f << "game=" << c.game << "\nmt32roms=" << c.roms << "\nmt32=" << c.mt32 << "\nfullscreen=" << (c.keepFull < 0 ? c.full : c.keepFull) << "\naspect=" << c.aspect << "\nfilter=" << c.filter << "\nscanlines=" << c.scan << "\nmusic=" << c.music << "\nvoice=" << c.voice << "\neffects=" << c.fx << "\nlang=" << c.lang << "\n" << c.pad.save(); }
 static void SDLCALL picked(void* kind, const char* const* l, int) { if (l && l[0]) { std::lock_guard<std::mutex> g(gMx); gPicked = l[0]; gHasPick = kind ? 2 : 1; } }
 // Accepts the folder itself or a parent (e.g. an unpacked archive or a .app bundle).
 static fs::path findGame(const fs::path& d) {
@@ -73,7 +73,7 @@ int main(int argc, char** argv) {
     SDL_AudioSpec sp{SDL_AUDIO_F32, 2, Audio::kRate}; SDL_AudioStream* au = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &sp, nullptr, nullptr); if (au) SDL_ResumeAudioStreamDevice(au);
     std::unique_ptr<Machine> m; bool bad = false, menu = wantMenu, run = true; int sel = 0, runLang = 0; SDL_Texture* tex = nullptr; int tw = 0; SDL_FRect dst{0, 0, 1, 1}; std::vector<SDL_FRect> rows;
     bool mtOk = false, packOk = false, packNew = false; int runMt = 0; std::error_code dec; fs::create_directories(pth(gPref) / "saves", dec); Cloud cloud(pth(gPref), pth(gPref) / "saves");
-    enum Item { M_RESUME, M_FULL, M_ASPECT, M_FILTER, M_SCAN, M_SOUND, M_ROMS, M_MUSIC, M_VOICE, M_PAD, M_CLOUD, M_LANG, M_FOLDER, M_UPDATE, M_RESTART, M_QUIT, M_COUNT }; int armed = -1;
+    enum Item { M_RESUME, M_FULL, M_ASPECT, M_FILTER, M_SCAN, M_SOUND, M_ROMS, M_MUSIC, M_VOICE, M_FX, M_PAD, M_CLOUD, M_LANG, M_FOLDER, M_UPDATE, M_RESTART, M_QUIT, M_COUNT }; int armed = -1;
     // The controller page below the menu: two sticks, then one row for each button of the connected controller.
     enum PadRow { P_TASKL, P_SPEEDL, P_TASKR, P_SPEEDR, P_DEAD, P_CURVE, P_BUTTON }; const int kPadRows = 15; bool padPage = false; int psel = 0, ptop = 0; std::vector<int> prow;
     Updater upd(pth(gPref), HOBOKEN_VERSION, !noUpdate); uint64_t barUntil = 0;
@@ -94,7 +94,7 @@ int main(int argc, char** argv) {
         int was = armed; armed = -1;
         switch (i) { case M_RESUME: if (m) menu = false; break; case M_FULL: full(); break; case M_ASPECT: cfg.aspect = (cfg.aspect + d + 3) % 3; break; case M_FILTER: cfg.filter = (cfg.filter + d + 3) % 3; break; case M_SCAN: cfg.scan = !cfg.scan; break;
         case M_SOUND: cfg.mt32 = !cfg.mt32; if (cfg.mt32 && cfg.roms.empty()) pickRoms(); break; case M_ROMS: pickRoms(); break;
-        case M_MUSIC: cfg.music = (cfg.music + d * 10 + 110) % 110; break; case M_VOICE: cfg.voice = (cfg.voice + d * 10 + 110) % 110; break;
+        case M_MUSIC: cfg.music = (cfg.music + d * 10 + 110) % 110; break; case M_VOICE: cfg.voice = (cfg.voice + d * 10 + 110) % 110; break; case M_FX: cfg.fx = (cfg.fx + d * 10 + 110) % 110; break;
         case M_CLOUD: if (cloud.signedIn()) { if (was == i) cloud.signOut(); else armed = i; } else if (cloud.state() == Cloud::WaitingForUser) cloud.cancel(); else cloud.signIn(); break;
         case M_LANG: cfg.lang = (cfg.lang + d + 4) % 4; break; case M_FOLDER: pick(); break;
         case M_UPDATE: switch (upd.state()) { case Updater::Available: if (upd.canInstall()) upd.install(); else SDL_OpenURL("https://github.com/Schnubbirunkel/hoboken-engine/releases/latest"); break; case Updater::Ready: if (!m || was == i) { if (upd.relaunch()) run = false; } else armed = i; break; case Updater::Current: case Updater::Failed: upd.check(); break; default: break; } break; case M_RESTART: if (!m && !over) break; if (was == i || !m) { std::string g = cfg.game; start(g); menu = false; } else armed = i; break; case M_QUIT: run = false; break; } saveCfg(cfg); };
@@ -137,7 +137,7 @@ int main(int argc, char** argv) {
         if (a == A_SETTINGS || PadMap::rescue(held, b)) { letGo(); showMenu(true); return; }
         if (!m) { if (b == SDL_GAMEPAD_BUTTON_SOUTH) { if (over) again(); else pick(); } else if (over && b == SDL_GAMEPAD_BUTTON_EAST && SDL_GetTicks() > overAt + 800) run = false; return; }
         live |= 1u << b; clicks();
-        switch (a) { case A_ENTER: tap(0x1C); break; case A_ESC: tap(1); break; case A_GAMEMENU: tap(0x3C); break; case A_PGUP: tap(0x49); break; case A_PGDN: tap(0x51); break;
+        switch (a) { case A_ENTER: tap(0x1C); break; case A_ESC: tap(1); break; case A_GAMEMENU: tap(0x3C); break; case A_PGUP: tap(0x49); break; case A_PGDN: tap(0x51); break; case A_AUTO: m->autoFight(false); break; case A_AUTOALL: m->autoFight(true); break;
         case A_UP: case A_DOWN: case A_LEFT: case A_RIGHT: if (int k = padSteps.change(walking(), SDL_GetTicks())) tap(k); break;
         case A_DATE: { SDL_Time t; SDL_DateTime q; char z[24]; if (SDL_GetCurrentTime(&t) && SDL_TimeToDateTime(t, &q, true)) { snprintf(z, 24, "%04d-%02d-%02d %02d.%02d", q.year, q.month, q.day, q.hour, q.minute); type(z); } break; } } }; // name for a saved game
     uint64_t last = SDL_GetTicks(), born = last; std::vector<uint32_t> px, a, b; uint32_t shown = ~0u; int lastFilter = -1; SDL_Cursor* cur = nullptr; Machine::Cursor curShape{}; int curPx = 0; bool usingCur = false, redraw = true, padSeen = false, wasPad = false, wasMenu = false; Machine::Cursor padShape{}; uint64_t drawn = 0, eased = 0; float load = 0; uint64_t spent = 0, played = 0, noted = 0;
@@ -188,7 +188,7 @@ int main(int argc, char** argv) {
         if (m && m->intro && m->skipIntro && !menu && now >= skipAt && m->keysTaken()) { tap(1); skipAt = now + 150; } // every part of the opening ends with its own Esc
         hint = m && m->intro && !m->skipIntro && !menu && now < hintUntil; if (hint != wasHint) redraw = true; wasHint = hint;
         if (m && !menu) {
-            m->audio.musicVol = cfg.music / 80.f; m->audio.voiceVol = cfg.voice / 100.f; uint64_t t0 = SDL_GetTicksNS(); m->runMs(dt); auto& x = m->audio.mix;
+            m->audio.musicVol = cfg.music / 80.f; m->audio.voiceVol = cfg.voice / 100.f; m->audio.fxVol = cfg.fx / 100.f; uint64_t t0 = SDL_GetTicksNS(); m->runMs(dt); auto& x = m->audio.mix;
             spent += SDL_GetTicksNS() - t0; played += dt;
             if (dt) { // a computer that cannot keep up gets a slower emulated processor instead of a stuttering game
                 load += (float(SDL_GetTicksNS() - t0) / (dt * 1e6f) - load) * std::min(1.f, dt / 60.f); uint32_t& c = m->cpu.cost; if (load > 0.6f && c < 4) { c++; load *= 0.6f; } else if (load < 0.15f && c > 1 && now - eased > 2000) { c--; eased = now; } if (load > 0.4f) eased = now; }
@@ -247,7 +247,7 @@ int main(int argc, char** argv) {
                 auto mid = [&](float y, const char* t, uint32_t c, float k) { SDL_SetRenderDrawColor(ren, c >> 16, c >> 8, c, 255); drawText(ren, box.x + (box.w - SDL_utf8strlen(t) * 8 * s * k) / 2, box.y + y * s, s * k, t); };
                 mid(40, T[S_CLOUD], 0xFFD23C, 1); mid(80, T[S_CASK1], 0xFFFFFF, 1); mid(100, cloud.url().c_str(), 0x8CE6FF, 1); mid(135, T[S_CASK2], 0xFFFFFF, 1); mid(158, cloud.code().c_str(), 0xFFD23C, 3); mid(230, T[S_CWAIT], 0xA090C0, 1); sel = M_CLOUD; rows.assign(M_COUNT, SDL_FRect{0, 0, 0, 0}); rows[M_CLOUD] = box;
             } else {
-            auto row = [&](int i, bool on) { SDL_FRect r{box.x + 8 * s, box.y + (32 + i * 15) * s, box.w - 16 * s, 15 * s}; rows.push_back(r); if (on) { SDL_SetRenderDrawColor(ren, 98, 44, 160, 255); SDL_RenderFillRect(ren, &r); } return r; };
+            auto row = [&](int i, bool on) { const int h = padPage ? 15 : 14; SDL_FRect r{box.x + 8 * s, box.y + (32 + i * h) * s, box.w - 16 * s, h * s}; rows.push_back(r); if (on) { SDL_SetRenderDrawColor(ren, 98, 44, 160, 255); SDL_RenderFillRect(ren, &r); } return r; };
             if (padPage) {
                 text(box.x + 16 * s, box.y + 14 * s, T[S_PAD], 0xFFD23C); int n = int(prow.size()); ptop = std::clamp(ptop, std::max(0, psel - kPadRows + 1), std::min(psel, n - kPadRows)); const PadMap& p = cfg.pad;
                 for (int i = ptop; i < std::min(n, ptop + kPadRows); i++) {
@@ -260,13 +260,13 @@ int main(int argc, char** argv) {
                 SDL_FRect bar{box.x + box.w - 5 * s, box.y + (32 + 225.f * ptop / n) * s, 2 * s, 225.f * kPadRows / n * s}; SDL_SetRenderDrawColor(ren, 190, 90, 255, 255); SDL_RenderFillRect(ren, &bar); // how far the list is scrolled
                 text(box.x + 16 * s, box.y + 265 * s, T[S_PHELP], 0xA090C0); text(box.x + 16 * s, box.y + 280 * s, T[S_PHELP2], 0xA090C0);
             } else {
-            text(box.x + 16 * s, box.y + 14 * s, T[S_TITLE], 0xFFD23C); static const int lab[] = {S_RESUME, S_FULL, S_ASPECT, S_FILTER, S_SCAN, S_SOUND, S_ROMS, S_MUSIC, S_VOICE, S_PAD, S_CLOUD, S_LANG, S_FOLDER, S_UPD, S_AGAIN, S_QUIT};
+            text(box.x + 16 * s, box.y + 14 * s, T[S_TITLE], 0xFFD23C); static const int lab[] = {S_RESUME, S_FULL, S_ASPECT, S_FILTER, S_SCAN, S_SOUND, S_ROMS, S_MUSIC, S_VOICE, S_FX, S_PAD, S_CLOUD, S_LANG, S_FOLDER, S_UPD, S_AGAIN, S_QUIT};
             for (int i = 0; i < M_COUNT; i++) {
-                SDL_FRect r = row(i, i == sel); text(r.x + 8 * s, r.y + 4 * s, T[lab[i]], 0xFFFFFF);
-                std::string v; switch (i) { case M_FULL: v = T[cfg.full ? S_ON : S_OFF]; break; case M_ASPECT: v = T[S_A43 + cfg.aspect]; break; case M_FILTER: v = T[S_FSHARP + cfg.filter]; break; case M_SCAN: v = T[cfg.scan ? S_ON : S_OFF]; break; case M_SOUND: v = T[cfg.mt32 ? S_MT32 : S_ADLIB]; break; case M_ROMS: if (romState < 0 || (m && runMt && !mtOk && !romState)) v = T[S_NOROMS]; else if (romState > 0 || mtOk) v = "OK"; break; case M_MUSIC: v = std::to_string(cfg.music) + "%"; break; case M_VOICE: v = std::to_string(cfg.voice) + "%"; break; case M_LANG: v = T[S_LNAME]; if (cfg.lang && m && cfg.lang == runLang && !packOk && !packNew) v += std::string(" (") + T[S_NOPACK] + ")"; break;
+                SDL_FRect r = row(i, i == sel); text(r.x + 8 * s, r.y + 3 * s, T[lab[i]], 0xFFFFFF);
+                std::string v; switch (i) { case M_FULL: v = T[cfg.full ? S_ON : S_OFF]; break; case M_ASPECT: v = T[S_A43 + cfg.aspect]; break; case M_FILTER: v = T[S_FSHARP + cfg.filter]; break; case M_SCAN: v = T[cfg.scan ? S_ON : S_OFF]; break; case M_SOUND: v = T[cfg.mt32 ? S_MT32 : S_ADLIB]; break; case M_ROMS: if (romState < 0 || (m && runMt && !mtOk && !romState)) v = T[S_NOROMS]; else if (romState > 0 || mtOk) v = "OK"; break; case M_MUSIC: v = std::to_string(cfg.music) + "%"; break; case M_VOICE: v = std::to_string(cfg.voice) + "%"; break; case M_FX: v = std::to_string(cfg.fx) + "%"; break; case M_LANG: v = T[S_LNAME]; if (cfg.lang && m && cfg.lang == runLang && !packOk && !packNew) v += std::string(" (") + T[S_NOPACK] + ")"; break;
                     case M_CLOUD: v = armed == i ? T[S_CSURE] : T[cs == Cloud::Unavailable ? S_CNONE : cs == Cloud::SignedOut ? S_COUT : cs == Cloud::Starting ? S_CSTART : cs == Cloud::Syncing ? S_CSYNC : cs == Cloud::Failed ? S_CFAIL : S_CIDLE]; break; case M_RESTART: if (armed == i) v = T[S_AGAIN2]; break;
                     case M_UPDATE: { Updater::State u = upd.state(); v = armed == i ? T[S_AGAIN2] : u == Updater::Checking ? T[S_UCHECK] : u == Updater::Available ? T[upd.canInstall() ? S_UAVAIL : S_UPAGE] : u == Updater::Loading ? T[S_ULOAD] : u == Updater::Ready ? T[S_UREADY] : u == Updater::Failed ? T[S_UFAIL] : u == Updater::Current ? T[S_UCUR] : launcher ? T[S_ULAUNCH] : "-"; size_t p = v.find("%s"); if (p != std::string::npos) v.replace(p, 2, upd.latest()); break; } }
-                if (!v.empty()) text(r.x + r.w - 8 * s - width(v.c_str()), r.y + 4 * s, v.c_str(), armed == i ? 0xFFB070 : 0x8CE6FF);
+                if (!v.empty()) text(r.x + r.w - 8 * s - width(v.c_str()), r.y + 3 * s, v.c_str(), armed == i ? 0xFFB070 : 0x8CE6FF);
             }
             text(box.x + 16 * s, box.y + 280 * s, T[m && (cfg.lang != runLang || cfg.mt32 != runMt || packNew) ? S_RESTART : S_HELP], 0xA090C0); } }
         } else if (!m && over) {

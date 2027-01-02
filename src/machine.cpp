@@ -2,6 +2,7 @@
 #include "german.h"
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <ctime>
 using std::string;
 static string up(string s) { for (auto& c : s) c = toupper((unsigned char)c); return s; }
@@ -67,6 +68,13 @@ bool Machine::boot(const fs::path& game, const fs::path& save, string& err, cons
 string Machine::status() const {
     char b[256]; snprintf(b, 256, "cs:ip=%04X:%04X ss:sp=%04X:%04X ax=%04X bx=%04X cx=%04X dx=%04X mode=%02X chain4=%d psp=%04X exit=%d %s %02X", cpu.s[CS], cpu.ip, cpu.s[SS], cpu.r[SP] & 0xffff, cpu.r[AX] & 0xffff, cpu.r[BX] & 0xffff, cpu.r[CX] & 0xffff, cpu.r[DX] & 0xffff, vga.mode, vga.chain4, psp_, done_ ? exit_ : -1, cpu.fault ? cpu.fault : "", cpu.faultOp);
     return b;
+}
+// The keys for it (R and Alt+R) only work while their icon is showing, and the icons come in two sets that X swaps. Outside a fight R would mean "rest".
+void Machine::autoFight(bool whole) {
+    uint16_t d = uiDs_ ? uiDs_ : cpu.s[SS]; if (cpu.rd(d, 0x31FC, 1) != 1 || !keysTaken()) return;
+    int set = cpu.mem[Cpu::lin(d, 0) - 0x1D], want = whole ? 2 : 1; auto tap = [&](uint8_t c) { key(c, true); key(c, false); };
+    if (set == 3 - want) tap(0x2D);
+    if (whole) key(0x38, true); tap(0x13); if (whole) key(0x38, false);
 }
 // A saved game does not hold the state of a fight, and after a defeat the game forgets to clear it: "You can't rest in the middle of combat", until the program is started again.
 // The values are those that a won fight leaves behind.
@@ -245,6 +253,21 @@ static void heroPick(std::vector<uint8_t>& b, size_t n) {
     auto e = b.begin() + long(n), p = std::search(b.begin(), e, sig, sig + sizeof sig);
     if (e - p >= long(sizeof code)) std::copy(code, code + sizeof code, p);
 }
+// HOBO_01.VOC: the number of sounds, where each one starts, then raw 8 bit samples. Speech comes first, the effects from number 1640 on.
+// Many effects were recorded far louder than the speech (8 dB on average, up to 13). Those are turned down to 4 dB above it, quieter ones stay as they are.
+void Machine::soundRead(FILE* f, size_t n, uint32_t at) {
+    constexpr int kSounds = 1697, kFirstEffect = 1640, kPart = 1100; constexpr double kLoudest = 29; // speech has a level of about 18.3
+    long end = ftell(f), from = end - long(n); if (!n || from < 0) return;
+    if (voc_.empty()) { std::vector<uint8_t> h(2 + kSounds * 4); fseek(f, 0, SEEK_SET); bool ok = fread(h.data(), 1, h.size(), f) == h.size() && (h[0] | h[1] << 8) == kSounds; fseek(f, end, SEEK_SET);
+        voc_.assign(1, ~0u); if (ok) { voc_.clear(); for (int i = 0; i < kSounds; i++) { const uint8_t* p = &h[2 + i * 4]; voc_.push_back(p[0] | p[1] << 8 | p[2] << 16 | uint32_t(p[3]) << 24); } if (!std::is_sorted(voc_.begin(), voc_.end())) voc_.assign(1, ~0u); } }
+    int i = int(std::upper_bound(voc_.begin(), voc_.end(), uint32_t(from)) - voc_.begin()) - 1;
+    if (i < kFirstEffect || i + 1 >= kSounds) { audio.loaded(at, uint32_t(n), false, 1); return; }
+    if (!fxGain_.count(i)) { // the level of the parts that are not silent
+        std::vector<uint8_t> d(std::min<uint32_t>(voc_[i + 1] - voc_[i], 1 << 20)); fseek(f, long(voc_[i]), SEEK_SET); d.resize(fread(d.data(), 1, d.size(), f)); fseek(f, end, SEEK_SET);
+        std::vector<double> part; double top = 0, sum = 0; int loud = 0; for (size_t k = 0; k + kPart <= d.size(); k += kPart) { double q = 0; for (int j = 0; j < kPart; j++) q += (d[k + j] - 128) * (d[k + j] - 128); part.push_back(q / kPart); top = std::max(top, q / kPart); }
+        for (double q : part) if (q > top / 100) { sum += q; loud++; } double level = loud ? std::sqrt(sum / loud) : 0; fxGain_[i] = level > kLoudest ? float(kLoudest / level) : 1.f; }
+    audio.loaded(at, uint32_t(n), true, fxGain_[i]);
+}
 void Machine::dos() {
     uint8_t ah = cpu.b(4), al = cpu.b(0); uint16_t bx = cpu.w(BX), cx = cpu.w(CX), dx = cpu.w(DX), ds = cpu.s[DS];
     auto file = [&]() -> File* { auto i = files_.find(bx); return i == files_.end() ? nullptr : i->second.get(); };
@@ -253,7 +276,7 @@ void Machine::dos() {
         fs::path fin; if (create && p.extension() == ".SAV") { fin = p; p += ".part"; } // saved games appear only once completely written
         FILE* f = p.empty() ? nullptr : fopen(p.string().c_str(), create ? "wb+" : mode & 3 ? "rb+" : "rb"); if (!f) { unk("missing file " + n); ret(false, 2); return; }
         opened_.push_back(n); if (opened_.size() > 8) opened_.pop_front(); if (intro && n.find("HOBO_01.FNT") != string::npos) { intro = false; if (skipIntro) { keys_.clear(); SW(0, 0x41A, W(0, 0x41C)); } } // the font of the game itself: the opening is over, no skipping key may reach what comes next
-        int h = 5; while (files_.count(h)) h++; files_[h] = std::make_shared<File>(); files_[h]->f = f; files_[h]->exe = up(p.filename().string()) == "SLH.EXE"; files_[h]->game = !create && !(mode & 3) && (up(p.extension().string()) == ".SAV" || up(p.filename().string()) == "RESTART.DAT"); if (!fin.empty()) { files_[h]->part = p; files_[h]->final = fin; files_[h]->done = &onSaved; } ret(true, h); };
+        int h = 5; while (files_.count(h)) h++; files_[h] = std::make_shared<File>(); files_[h]->f = f; files_[h]->exe = up(p.filename().string()) == "SLH.EXE"; files_[h]->voc = up(p.filename().string()) == "HOBO_01.VOC"; files_[h]->game = !create && !(mode & 3) && (up(p.extension().string()) == ".SAV" || up(p.filename().string()) == "RESTART.DAT"); if (!fin.empty()) { files_[h]->part = p; files_[h]->final = fin; files_[h]->done = &onSaved; } ret(true, h); };
     switch (ah) {
     case 0x02: say(cpu.b(2)); break; case 0x09: { uint16_t o = dx; for (int i = 0; i < 400 && cpu.rd(ds, o, 1) != '$'; i++) say(uint8_t(cpu.rd(ds, o++, 1))); break; }
     case 0x0B: cpu.b(0) = W(0, 0x41A) != W(0, 0x41C) || dosExt_ ? 255 : 0; break; case 0x0C: SW(0, 0x41A, W(0, 0x41C)); break; case 0x0D: break;
@@ -264,7 +287,7 @@ void Machine::dos() {
     case 0x2C: { cpu.cycles += 600; clockAt_ = (cpu.cycles / kClock + 1) * kClock; tm q = clock(); cpu.w(CX) = q.tm_hour << 8 | q.tm_min; cpu.w(DX) = q.tm_sec << 8 | (cpu.cycles / kClock * kClock / (kCyclesPerMs * 10) % 100); break; }
     case 0x30: cpu.w(AX) = 0x0005; cpu.w(BX) = cpu.w(CX) = 0; break; case 0x33: cpu.b(2) = 0; break; case 0x36: cpu.w(AX) = 16; cpu.w(BX) = 0x7fff; cpu.w(CX) = 512; cpu.w(DX) = 0x7fff; break;
     case 0x3C: case 0x5B: open(true, 2); break; case 0x3D: open(false, al); break; case 0x3E: if (file()) { files_.erase(bx); ret(true, al); } else ret(false, 6); break;
-    case 0x3F: { File* f = file(); if (!f) { ret(false, 6); break; } if (!f->f) { ret(true, 0); break; } std::vector<uint8_t> b(cx); long from = f->exe ? ftell(f->f) : -1; size_t n = fread(b.data(), 1, cx, f->f); f->got += n; if (f->game && f->got > 16000) { f->game = false; noFight(); } Mpu::fitTracks(b, n); heroPick(b, n); screenCode(b, n, from); for (size_t i = 0; i < n; i++) cpu.wr(ds, dx + i, b[i], 1); if (cpu.frames && n > 14000 && !memcmp(b.data(), "Headquarters\0Lunch", 18)) nameBlock(ds, dx, int(n)); cpu.cycles += n / 8; ret(true, n); break; }
+    case 0x3F: { File* f = file(); if (!f) { ret(false, 6); break; } if (!f->f) { ret(true, 0); break; } std::vector<uint8_t> b(cx); long from = f->exe ? ftell(f->f) : -1; size_t n = fread(b.data(), 1, cx, f->f); f->got += n; if (f->game && f->got > 16000) { f->game = false; noFight(); } Mpu::fitTracks(b, n); heroPick(b, n); screenCode(b, n, from); for (size_t i = 0; i < n; i++) cpu.wr(ds, dx + i, b[i], 1); if (f->voc) soundRead(f->f, n, (ds * 16u + dx) & 0xFFFFF); if (cpu.frames && n > 14000 && !memcmp(b.data(), "Headquarters\0Lunch", 18)) nameBlock(ds, dx, int(n)); cpu.cycles += n / 8; ret(true, n); break; }
     case 0x40: { File* f = file(); if (!f) { ret(false, 6); break; } if (!f->f) { for (int i = 0; i < cx; i++) say(uint8_t(cpu.rd(ds, dx + i, 1))); ret(true, cx); break; } fflush(f->f); long at = ftell(f->f); fseek(f->f, at, SEEK_SET); if (!cx) { fs::path q; ret(true, 0); break; } for (int i = 0; i < cx; i++) fputc(cpu.rd(ds, dx + i, 1), f->f); fflush(f->f); fseek(f->f, 0, SEEK_CUR); ret(true, cx); break; }
     case 0x41: { fs::path p = resolve(str(ds, dx), false); std::error_code ec; if (!p.empty() && p.parent_path() == save_ && fs::remove(p, ec)) { if (onDeleted) onDeleted(p.filename().string()); ret(true, 0); } else ret(false, 2); break; }
     case 0x42: { File* f = file(); if (!f) { ret(false, 6); break; } if (!f->f) { ret(true, 0); cpu.w(DX) = 0; break; } fseek(f->f, int32_t(uint32_t(cx) << 16 | dx), al == 0 ? SEEK_SET : al == 1 ? SEEK_CUR : SEEK_END); uint32_t p = ftell(f->f); ret(true, p); cpu.w(DX) = p >> 16; break; }

@@ -60,13 +60,14 @@ Alles lässt sich umbelegen: `F12` (oder Select) > „Controller“. Dort bekomm
 | Eingabe | Wirkung |
 |---|---|
 | Linker / rechter Stick | Mauszeiger, schnell / präzise |
-| A oder R2 / B oder L2 | Linksklick / Rechtsklick (Hilfe) |
-| X | Enter |
-| Y oder Start | Spielmenü (Speichern, Laden) |
+| A oder R2 / Y oder L2 | Linksklick / Rechtsklick (Hilfe) |
+| X / B | Ja (Enter) / Nein (Esc) |
+| Start | Spielmenü (Speichern, Laden); das Spiel öffnet es nur in Räumen, auf der Karte auf „SYSTEM“ klicken |
 | Steuerkreuz | Laufen, zwei Richtungen zusammen = diagonal |
-| L1 / R1 | Bild auf / Bild ab |
+| L1 halten | Zeiger langsam |
+| R1 | eine Runde automatisch kämpfen |
 | Linken Stick drücken | schreibt Datum und Uhrzeit, praktisch als Name für Spielstände |
-| Rechten Stick drücken | Esc |
+| Rechten Stick drücken | automatisch bis zum Ende kämpfen |
 | Select | Einstellungen |
 
 Während des Intros überspringt Start den ganzen Vorspann.

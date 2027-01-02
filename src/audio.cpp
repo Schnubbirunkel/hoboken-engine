@@ -44,7 +44,7 @@ void Audio::dspWrite(uint8_t v) {
 void Audio::exec() {
     uint32_t n = (arg_[0] | arg_[1] << 8) + 1u;
     switch (cmd_) {
-    case 0x10: cur_ = (arg_[0] - 128) / 128.f; break; case 0x14: left_ = n; on_ = true; autoI_ = paused_ = false; break; case 0x48: block_ = n; break;
+    case 0x10: cur_ = (arg_[0] - 128) / 128.f * voiceVol; break; case 0x14: left_ = n; on_ = true; autoI_ = paused_ = false; break; case 0x48: block_ = n; break;
     case 0x1C: case 0x90: left_ = block_; on_ = autoI_ = true; paused_ = false; break; case 0x91: left_ = block_; on_ = true; autoI_ = paused_ = false; break;
     case 0x40: rate_ = 1000000 / (256 - arg_[0]); break; case 0x80: break; case 0xD0: paused_ = true; break; case 0xD4: paused_ = false; break; case 0xDA: autoI_ = false; break;
     case 0xD1: spk_ = true; break; case 0xD3: spk_ = false; break; case 0xD8: out_.push_back(spk_ ? 255 : 0); break;
@@ -58,6 +58,10 @@ void Audio::dmaWrite(int p, uint8_t v) {
     case 0x0A: if ((v & 3) == 1) dMask_ = v & 4; break; case 0x0B: if ((v & 3) == 1) dMode_ = v; break; case 0x0C: ff_ = false; break; case 0x83: dPage_ = v; break;
     }
 }
+void Audio::loaded(uint32_t at, uint32_t n, bool fx, float gain) {
+    for (auto& b : blocks_) if (b.at < at + n && at < b.at + b.n) b.n = 0;
+    blocks_[nextBlock_] = {at, n, fx, gain}; nextBlock_ = (nextBlock_ + 1) % 8;
+}
 uint8_t Audio::dmaRead(int p) { uint16_t v = p == 2 ? dAddr_ : dCnt_; ff_ = !ff_; return ff_ ? v : v >> 8; }
 bool Audio::tick(const uint8_t* mem) {
     bool irq = irqReq_; irqReq_ = false; frac_ += kRate / 1000.0; int n = int(frac_); frac_ -= n;
@@ -70,13 +74,13 @@ bool Audio::tick(const uint8_t* mem) {
         if (on_ && !paused_ && !dMask_) {
             dpos_ += double(rate_) / kRate;
             while (dpos_ >= 1 && on_) {
-                dpos_ -= 1; cur_ = (mem[(dPage_ << 16 | dAddr_) & 0xFFFFF] - 128) / 128.f; dspBytes++; dAddr_++;
+                dpos_ -= 1; uint32_t a = (dPage_ << 16 | dAddr_) & 0xFFFFF; cur_ = (mem[a] - 128) / 128.f * level(a); dspBytes++; dAddr_++;
                 if (dCnt_-- == 0) { if (dMode_ & 0x10) { dAddr_ = bAddr_; dCnt_ = bCnt_; } else dMask_ = true; }
                 if (--left_ == 0) { irq = true; if (autoI_) left_ = block_; else on_ = false; }
             }
         } else if (!on_) cur_ *= 0.995f;
         lp_ += (cur_ - lp_) * 0.6f;
-        if (keep) { float o = (o0_ + (o1_ - o0_) * float(opos_)) * 0.8f * musicVol + lp_ * 0.7f * voiceVol, l = mt_ ? mtBuf_[size_t(i) * 2] * 1.4f * musicVol : 0, r = mt_ ? mtBuf_[size_t(i) * 2 + 1] * 1.4f * musicVol : 0; mix.push_back(std::clamp(o + l, -1.f, 1.f)); mix.push_back(std::clamp(o + r, -1.f, 1.f)); }
+        if (keep) { float o = (o0_ + (o1_ - o0_) * float(opos_)) * 0.8f * musicVol + lp_ * 0.7f, l = mt_ ? mtBuf_[size_t(i) * 2] * 1.4f * musicVol : 0, r = mt_ ? mtBuf_[size_t(i) * 2 + 1] * 1.4f * musicVol : 0; mix.push_back(std::clamp(o + l, -1.f, 1.f)); mix.push_back(std::clamp(o + r, -1.f, 1.f)); }
     }
     return irq;
 }
