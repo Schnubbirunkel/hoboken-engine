@@ -6,6 +6,7 @@
 #include <fstream>
 #include <mutex>
 #include "cloud.h"
+#include "feats.h"
 #include "lang.h"
 #include "langpack.h"
 #include "log.h"
@@ -73,9 +74,10 @@ int main(int argc, char** argv) {
     SDL_AudioSpec sp{SDL_AUDIO_F32, 2, Audio::kRate}; SDL_AudioStream* au = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &sp, nullptr, nullptr); if (au) SDL_ResumeAudioStreamDevice(au);
     std::unique_ptr<Machine> m; bool bad = false, menu = wantMenu, run = true; int sel = 0, runLang = 0; SDL_Texture* tex = nullptr; int tw = 0; SDL_FRect dst{0, 0, 1, 1}; std::vector<SDL_FRect> rows;
     bool mtOk = false, packOk = false, packNew = false; int runMt = 0; std::error_code dec; fs::create_directories(pth(gPref) / "saves", dec); Cloud cloud(pth(gPref), pth(gPref) / "saves");
-    enum Item { M_RESUME, M_FULL, M_ASPECT, M_FILTER, M_SCAN, M_SOUND, M_ROMS, M_MUSIC, M_VOICE, M_FX, M_PAD, M_CLOUD, M_LANG, M_FOLDER, M_UPDATE, M_RESTART, M_QUIT, M_COUNT }; int armed = -1;
+    enum Item { M_RESUME, M_FULL, M_ASPECT, M_FILTER, M_SCAN, M_SOUND, M_ROMS, M_MUSIC, M_VOICE, M_FX, M_PAD, M_ACH, M_CLOUD, M_LANG, M_FOLDER, M_UPDATE, M_RESTART, M_QUIT, M_COUNT }; int armed = -1;
     // The controller page below the menu: two sticks, then one row for each button of the connected controller.
     enum PadRow { P_TASKL, P_SPEEDL, P_TASKR, P_SPEEDR, P_DEAD, P_CURVE, P_BUTTON }; const int kPadRows = 15; bool padPage = false; int psel = 0, ptop = 0; std::vector<int> prow;
+    Feats feats; feats.open(pth(gPref) / "achievements.txt"); bool achPage = false; int asel = 0, atop = 0; const int kAchRows = 9; uint64_t noteEnd = 0; bool noteOn = false; // the list of achievements, and the notice about a new one
     Updater upd(pth(gPref), HOBOKEN_VERSION, !noUpdate); uint64_t barUntil = 0;
     enum { O_NO, O_LOST, O_BROKE } over = O_NO; uint64_t overAt = 0; // the game ended by itself: say why instead of just closing
     auto start = [&](const std::string& dir) { over = O_NO;
@@ -84,7 +86,7 @@ int main(int argc, char** argv) {
         auto next = std::make_unique<Machine>(); mtOk = cfg.mt32 && next->audio.mt32Open(cfg.roms); runMt = cfg.mt32;
         { std::ofstream f(sv / "LEGEND.INI", std::ios::binary); f << (mtOk ? "MUSIC=MT32 2 330\r\n" : "MUSIC=MUSIC\r\n") << "SOUND=BLASTER 5 220\r\nGAMEDATA=C:\\\r\nVOCDATA=C:\\\r\nSAVEDATA=C:\\\r\n"; }
         m = std::move(next); m->onSaved = [&](const std::string&) { cloud.requestSync(); }; m->onDeleted = [&](const std::string& n) { cloud.deleted(n); }; m->onMusic = [](const std::string& s) { logLine(s); }; std::string e; runLang = cfg.lang; packNew = false; LangPack pk; if (cfg.lang) { std::string n = std::string("hoboken-") + kLangCode[cfg.lang] + ".lang"; const char* bp = SDL_GetBasePath(); for (auto& d : {pth(gPref), g, pth(bp ? bp : "")}) if (!pk.ok) pk = loadLangPack(d / n); if (cfg.lang == 1) { LangPack own = openSealedPack(kLangDe, kLangDeSize, g); if (own.texts.size() > pk.texts.size()) pk = std::move(own); } }
-        packOk = pk.ok; m->german = pk.ok && cfg.lang == 1; bad = !m->boot(g, sv, e, buildLangPack(g, pth(gPref) / "lang", pk), &pk); if (bad) { m.reset(); return; } cfg.game = u8(g); saveCfg(cfg); };
+        packOk = pk.ok; m->german = pk.ok && cfg.lang == 1; feats.attach(*m); bad = !m->boot(g, sv, e, buildLangPack(g, pth(gPref) / "lang", pk), &pk); if (bad) { m.reset(); return; } cfg.game = u8(g); saveCfg(cfg); };
     if (!cfg.game.empty()) start(cfg.game);
     auto again = [&] { if (SDL_GetTicks() < overAt + 800) return; start(cfg.game); if (m) m->skipIntro = true; }; // not with the press that was still meant for the fight
     auto pick = [&] { SDL_ShowOpenFolderDialog(picked, nullptr, win, nullptr, false); };
@@ -105,8 +107,8 @@ int main(int argc, char** argv) {
     auto listPad = [&] { // every controller has these; paddles and the like only appear when they exist
         prow = {P_TASKL, P_SPEEDL, P_TASKR, P_SPEEDR, P_DEAD, P_CURVE}; for (int b : {0, 1, 2, 3, 9, 10, 21, 22, 4, 6, 7, 8, 11, 12, 13, 14, 15, 17, 16, 19, 18, 20}) if (b < 15 || b > 20 || (pad && SDL_GamepadHasButton(pad, SDL_GamepadButton(b)))) prow.push_back(P_BUTTON + b);
         prow.push_back(-1); prow.push_back(-2); psel = std::clamp(psel, 0, int(prow.size()) - 1); }; // -1 defaults, -2 back
-    auto showMenu = [&](bool on) { if (on && m) { btn = 0; m->release(); } menu = on; padPage = false; armed = -1; };
-    auto canTurn = [&](int i) { return i == M_FULL || (i >= M_ASPECT && i <= M_LANG && i != M_ROMS && i != M_CLOUD && i != M_PAD && !(i == M_SOUND && cfg.roms.empty())); };
+    auto showMenu = [&](bool on) { if (on && m) { btn = 0; m->release(); } menu = on; padPage = achPage = false; armed = -1; };
+    auto canTurn = [&](int i) { return i == M_FULL || (i >= M_ASPECT && i <= M_LANG && i != M_ROMS && i != M_CLOUD && i != M_PAD && i != M_ACH && !(i == M_SOUND && cfg.roms.empty())); };
     auto actPad = [&](int i, int d, bool turn) {
         int was = armed; armed = -1; int r = prow[i]; PadMap& p = cfg.pad; if (turn && r < 0) return;
         if (r == -2) { padPage = false; return; } if (r == -1) { if (was == i) p.reset(); else armed = i; }
@@ -114,10 +116,10 @@ int main(int argc, char** argv) {
             case P_TASKL: case P_TASKR: { int& t = p.task[r == P_TASKR]; t = (t + d + K_COUNT) % K_COUNT; break; } case P_SPEEDL: case P_SPEEDR: { int& v = p.speed[r == P_SPEEDR]; v = turn ? std::clamp(v + d, 1, 20) : v % 20 + 1; break; }
             case P_DEAD: p.dead = turn ? std::clamp(p.dead + d * 5, 5, 50) : p.dead % 50 + 5; break; case P_CURVE: p.curve = !p.curve; break; }
         saveCfg(cfg); };
-    auto choose = [&](int d) { if (padPage) actPad(psel, d, false); else if (sel == M_PAD) { armed = -1; padPage = true; psel = ptop = 0; listPad(); } else act(sel, d); };
+    auto choose = [&](int d) { if (achPage) { if (asel == kFeatCount) achPage = false; } else if (sel == M_ACH && !padPage) { armed = -1; achPage = true; asel = atop = 0; } else if (padPage) actPad(psel, d, false); else if (sel == M_PAD) { armed = -1; padPage = true; psel = ptop = 0; listPad(); } else act(sel, d); };
     auto navigate = [&](int dir) { // 1 up, 2 down, 4 left, 8 right
-        if (dir & 3) { int n = padPage ? int(prow.size()) : int(M_COUNT), &i = padPage ? psel : sel; i = (i + (dir & 1 ? n - 1 : 1)) % n; armed = -1; } else if (padPage) actPad(psel, dir & 4 ? -1 : 1, true); else if (canTurn(sel)) act(sel, dir & 4 ? -1 : 1); };
-    auto leave = [&] { armed = -1; if (padPage) padPage = false; else if (m) menu = false; };
+        if (achPage) { if (dir & 3) asel = (asel + (dir & 1 ? kFeatCount : 1)) % (kFeatCount + 1); } else if (dir & 3) { int n = padPage ? int(prow.size()) : int(M_COUNT), &i = padPage ? psel : sel; i = (i + (dir & 1 ? n - 1 : 1)) % n; armed = -1; } else if (padPage) actPad(psel, dir & 4 ? -1 : 1, true); else if (canTurn(sel)) act(sel, dir & 4 ? -1 : 1); };
+    auto leave = [&] { armed = -1; if (padPage) padPage = false; else if (achPage) achPage = false; else if (m) menu = false; };
     auto toPad = [&] { if (!padMode && m) { float cx, cy, sx = 1, sy = 1; int ww, wh, pw, ph; SDL_GetWindowSize(win, &ww, &wh); SDL_GetCurrentRenderOutputSize(ren, &pw, &ph); if (ww && wh) { sx = float(pw) / ww; sy = float(ph) / wh; } SDL_GetMouseState(&cx, &cy); gx = std::clamp((cx * sx - dst.x) * 320 / dst.w, 0.f, 319.f); gy = std::clamp((cy * sy - dst.y) * m->frameH / dst.h, 0.f, float(m->frameH - 1)); } padMode = true; }; // the pointer goes on from where the mouse left it
     auto stick = [&](int i, float& x, float& y) { x = y = 0; if (pad) { x = SDL_GetGamepadAxis(pad, i ? SDL_GAMEPAD_AXIS_RIGHTX : SDL_GAMEPAD_AXIS_LEFTX) / 32767.f; y = SDL_GetGamepadAxis(pad, i ? SDL_GAMEPAD_AXIS_RIGHTY : SDL_GAMEPAD_AXIS_LEFTY) / 32767.f; } };
     auto walking = [&] { int d = cfg.pad.walking(live); for (int i = 0; i < 2; i++) if (cfg.pad.task[i] == K_WALK) { float x, y; stick(i, x, y); d |= PadMap::dirs(x, y, cfg.pad.dead / 100.f); } return d; };
@@ -163,13 +165,13 @@ int main(int argc, char** argv) {
                 SDL_Keycode ch = SDL_GetKeyFromScancode(e.key.scancode, e.key.mod & (SDL_KMOD_SHIFT | SDL_KMOD_CAPS | SDL_KMOD_MODE | SDL_KMOD_RALT), false); uint8_t asc = ch > 32 && ch < 127 && !(e.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_LALT | SDL_KMOD_GUI)) ? uint8_t(ch) : 0;
                 int c = scancode(sc, ext); if (!c && asc && !ext) c = 0x56; bool isMod = c == 0x2A || c == 0x36 || c == 0x1D || c == 0x38;
                 if (m && c && !isMod && !(dn && (e.key.mod & SDL_KMOD_GUI))) m->key(c, dn, dn ? asc : 0); else if (!m && dn && e.key.key == SDLK_RETURN) { if (over) again(); else pick(); } else if (over && dn && !e.key.repeat && e.key.key == SDLK_ESCAPE && SDL_GetTicks() > overAt + 800) run = false; break; }
-            case SDL_EVENT_MOUSE_MOTION: if (padMode && std::fabs(e.motion.xrel) + std::fabs(e.motion.yrel) < 2) break; padMode = false; hintUntil = SDL_GetTicks() + 5000; if (menu) { for (size_t i = 0; i < rows.size(); i++) if (e.motion.y * scy >= rows[i].y && e.motion.y * scy < rows[i].y + rows[i].h) { int& q = padPage ? psel : sel; int n = int(i) + (padPage ? ptop : 0); if (q != n) armed = -1; q = n; } } else toGame(e.motion.x, e.motion.y); break;
+            case SDL_EVENT_MOUSE_MOTION: if (padMode && std::fabs(e.motion.xrel) + std::fabs(e.motion.yrel) < 2) break; padMode = false; hintUntil = SDL_GetTicks() + 5000; if (menu) { for (size_t i = 0; i < rows.size(); i++) if (e.motion.y * scy >= rows[i].y && e.motion.y * scy < rows[i].y + rows[i].h) { int& q = padPage ? psel : achPage ? asel : sel; int n = int(i) + (padPage ? ptop : achPage ? atop : 0); if (q != n) armed = -1; q = n; } } else toGame(e.motion.x, e.motion.y); break;
             case SDL_EVENT_MOUSE_BUTTON_DOWN: case SDL_EVENT_MOUSE_BUTTON_UP: {
-                bool dn = e.button.down; if (menu) { if (dn) for (size_t i = 0; i < rows.size(); i++) if (SDL_FPoint p{e.button.x * scx, e.button.y * scy}; SDL_PointInRectFloat(&p, &rows[i])) { (padPage ? psel : sel) = int(i) + (padPage ? ptop : 0); choose(e.button.button == SDL_BUTTON_RIGHT ? -1 : 1); break; } break; }
+                bool dn = e.button.down; if (menu) { if (dn) for (size_t i = 0; i < rows.size(); i++) if (SDL_FPoint p{e.button.x * scx, e.button.y * scy}; SDL_PointInRectFloat(&p, &rows[i])) { (padPage ? psel : achPage ? asel : sel) = int(i) + (padPage ? ptop : achPage ? atop : 0); choose(e.button.button == SDL_BUTTON_RIGHT ? -1 : 1); break; } break; }
                 if (!m) { if (dn) { if (over) again(); else pick(); } break; }
                 if (SDL_FPoint p{e.button.x * scx, e.button.y * scy}; dn && hint && SDL_PointInRectFloat(&p, &skipBox) && skip()) break;
                 int bit = e.button.button == SDL_BUTTON_LEFT ? 1 : e.button.button == SDL_BUTTON_RIGHT ? 2 : 0; btn = dn ? btn | bit : btn & ~bit; toGame(e.button.x, e.button.y); break; }
-            case SDL_EVENT_MOUSE_WHEEL: if (menu) { if (padPage && e.wheel.y) navigate(e.wheel.y > 0 ? 1 : 2); } else if (m) { wheel -= e.wheel.y * 3; int n = int(wheel); wheel -= float(n); if (n) m->wheel(n); } break; // three lines per notch, touchpads send fractions
+            case SDL_EVENT_MOUSE_WHEEL: if (menu) { if ((padPage || achPage) && e.wheel.y) navigate(e.wheel.y > 0 ? 1 : 2); } else if (m) { wheel -= e.wheel.y * 3; int n = int(wheel); wheel -= float(n); if (n) m->wheel(n); } break; // three lines per notch, touchpads send fractions
             case SDL_EVENT_WINDOW_FOCUS_LOST: letGo(); if (m) { m->modifiers(false, false, false); m->release(); } btn = 0; break;
             case SDL_EVENT_DROP_FILE: if (e.drop.data) {
                 std::string d = e.drop.data; if (d.size() > 5 && d.compare(d.size() - 5, 5, ".lang") == 0) { fs::path f = pth(d); std::error_code ec; if (loadLangPack(f).ok) { fs::copy_file(f, pth(gPref) / f.filename(), fs::copy_options::overwrite_existing, ec); packNew = !ec; } } else start(d); } break;
@@ -201,6 +203,7 @@ int main(int argc, char** argv) {
                 over = m->failed() ? O_BROKE : m->defeated() ? O_LOST : O_NO; logLine((over == O_BROKE ? "the game stopped with an error\n  " : over ? "the party was defeated and the game ended\n  " : "the game was quit\n  ") + m->report()); logGame("none");
                 if (!over) run = false; else { letGo(); btn = 0; overAt = SDL_GetTicks(); m.reset(); redraw = true; } }
         }
+        feats.tick(m && !menu ? m.get() : nullptr, now); if (bool on = !feats.notes.empty(); on != noteOn || (on && now >= noteEnd)) { if (on && noteOn) { feats.notes.pop_front(); on = !feats.notes.empty(); } noteOn = on; noteEnd = now + 6000; redraw = true; }
         auto pointer = [&] { Machine::Cursor c; if (padMode) {
             if (SDL_CursorVisible()) SDL_HideCursor();
         } else if (m && !menu && m->hostCursor()) {
@@ -243,11 +246,11 @@ int main(int argc, char** argv) {
         if (menu) {
             SDL_FRect box{area.x + (area.w - 400 * s) / 2, area.y + (area.h - 296 * s) / 2, 400 * s, 296 * s}; SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND); SDL_SetRenderDrawColor(ren, 0, 0, 0, 130); SDL_RenderFillRect(ren, nullptr); SDL_SetRenderDrawColor(ren, 24, 14, 52, 245); SDL_RenderFillRect(ren, &box); SDL_SetRenderDrawColor(ren, 190, 90, 255, 255); SDL_RenderRect(ren, &box);
             Cloud::State cs = cloud.state();
-            if (cs == Cloud::WaitingForUser && !padPage) { // sign-in: show page and code, any selection of the menu item cancels
+            if (cs == Cloud::WaitingForUser && !padPage && !achPage) { // sign-in: show page and code, any selection of the menu item cancels
                 auto mid = [&](float y, const char* t, uint32_t c, float k) { SDL_SetRenderDrawColor(ren, c >> 16, c >> 8, c, 255); drawText(ren, box.x + (box.w - SDL_utf8strlen(t) * 8 * s * k) / 2, box.y + y * s, s * k, t); };
                 mid(40, T[S_CLOUD], 0xFFD23C, 1); mid(80, T[S_CASK1], 0xFFFFFF, 1); mid(100, cloud.url().c_str(), 0x8CE6FF, 1); mid(135, T[S_CASK2], 0xFFFFFF, 1); mid(158, cloud.code().c_str(), 0xFFD23C, 3); mid(230, T[S_CWAIT], 0xA090C0, 1); sel = M_CLOUD; rows.assign(M_COUNT, SDL_FRect{0, 0, 0, 0}); rows[M_CLOUD] = box;
             } else {
-            auto row = [&](int i, bool on) { const int h = padPage ? 15 : 14; SDL_FRect r{box.x + 8 * s, box.y + (32 + i * h) * s, box.w - 16 * s, h * s}; rows.push_back(r); if (on) { SDL_SetRenderDrawColor(ren, 98, 44, 160, 255); SDL_RenderFillRect(ren, &r); } return r; };
+            auto row = [&](int i, bool on) { const int h = padPage ? 15 : achPage ? 25 : 13; SDL_FRect r{box.x + 8 * s, box.y + (32 + i * h) * s, box.w - 16 * s, h * s}; rows.push_back(r); if (on) { SDL_SetRenderDrawColor(ren, 98, 44, 160, 255); SDL_RenderFillRect(ren, &r); } return r; };
             if (padPage) {
                 text(box.x + 16 * s, box.y + 14 * s, T[S_PAD], 0xFFD23C); int n = int(prow.size()); ptop = std::clamp(ptop, std::max(0, psel - kPadRows + 1), std::min(psel, n - kPadRows)); const PadMap& p = cfg.pad;
                 for (int i = ptop; i < std::min(n, ptop + kPadRows); i++) {
@@ -259,11 +262,20 @@ int main(int argc, char** argv) {
                 }
                 SDL_FRect bar{box.x + box.w - 5 * s, box.y + (32 + 225.f * ptop / n) * s, 2 * s, 225.f * kPadRows / n * s}; SDL_SetRenderDrawColor(ren, 190, 90, 255, 255); SDL_RenderFillRect(ren, &bar); // how far the list is scrolled
                 text(box.x + 16 * s, box.y + 265 * s, T[S_PHELP], 0xA090C0); text(box.x + 16 * s, box.y + 280 * s, T[S_PHELP2], 0xA090C0);
+            } else if (achPage) {
+                const bool de = cfg.lang == 1; int pts = 0, all = 0; for (int i = 0; i < kFeatCount; i++) { all += kFeats[i].points; if (feats.has(i)) pts += kFeats[i].points; }
+                text(box.x + 16 * s, box.y + 14 * s, T[S_ACH], 0xFFD23C); std::string sum = std::to_string(feats.count()) + " / " + std::to_string(kFeatCount) + "   " + std::to_string(pts) + " / " + std::to_string(all) + " " + T[S_POINTS]; text(box.x + box.w - 16 * s - width(sum.c_str()), box.y + 14 * s, sum.c_str(), 0x8CE6FF);
+                const int n = kFeatCount + 1; atop = std::clamp(atop, std::max(0, asel - kAchRows + 1), std::min(asel, n - kAchRows));
+                for (int i = atop; i < atop + kAchRows; i++) { SDL_FRect r = row(i - atop, i == asel); if (i == kFeatCount) { text(r.x + 8 * s, r.y + 8 * s, T[S_PBACK], 0xFFFFFF); continue; }
+                    const Feat& f = kFeats[i]; bool has = feats.has(i); int at, of; SDL_FRect mark{r.x + 6 * s, r.y + 4 * s, 8 * s, 8 * s}; SDL_SetRenderDrawColor(ren, 255, 210, 60, 255); if (has) SDL_RenderFillRect(ren, &mark); else { SDL_SetRenderDrawColor(ren, 120, 105, 150, 255); SDL_RenderRect(ren, &mark); }
+                    text(r.x + 20 * s, r.y + 4 * s, de ? f.de : f.en, has ? 0xFFD23C : 0xC8C0D8); text(r.x + 20 * s, r.y + 14 * s, de ? f.deHow : f.enHow, has ? 0xFFFFFF : 0xA090C0);
+                    std::string v = std::to_string(f.points); text(r.x + r.w - 8 * s - width(v.c_str()), r.y + 4 * s, v.c_str(), has ? 0xFFD23C : 0xA090C0); if (!has && feats.goal(i, at, of)) { v = std::to_string(at) + "/" + std::to_string(of); text(r.x + r.w - 8 * s - width(v.c_str()), r.y + 14 * s, v.c_str(), 0x8CE6FF); } }
+                SDL_FRect bar{box.x + box.w - 5 * s, box.y + (32 + 225.f * atop / n) * s, 2 * s, 225.f * kAchRows / n * s}; SDL_SetRenderDrawColor(ren, 190, 90, 255, 255); SDL_RenderFillRect(ren, &bar); text(box.x + 16 * s, box.y + 280 * s, T[S_ACHHELP], 0xA090C0);
             } else {
-            text(box.x + 16 * s, box.y + 14 * s, T[S_TITLE], 0xFFD23C); static const int lab[] = {S_RESUME, S_FULL, S_ASPECT, S_FILTER, S_SCAN, S_SOUND, S_ROMS, S_MUSIC, S_VOICE, S_FX, S_PAD, S_CLOUD, S_LANG, S_FOLDER, S_UPD, S_AGAIN, S_QUIT};
+            text(box.x + 16 * s, box.y + 14 * s, T[S_TITLE], 0xFFD23C); static const int lab[] = {S_RESUME, S_FULL, S_ASPECT, S_FILTER, S_SCAN, S_SOUND, S_ROMS, S_MUSIC, S_VOICE, S_FX, S_PAD, S_ACH, S_CLOUD, S_LANG, S_FOLDER, S_UPD, S_AGAIN, S_QUIT};
             for (int i = 0; i < M_COUNT; i++) {
                 SDL_FRect r = row(i, i == sel); text(r.x + 8 * s, r.y + 3 * s, T[lab[i]], 0xFFFFFF);
-                std::string v; switch (i) { case M_FULL: v = T[cfg.full ? S_ON : S_OFF]; break; case M_ASPECT: v = T[S_A43 + cfg.aspect]; break; case M_FILTER: v = T[S_FSHARP + cfg.filter]; break; case M_SCAN: v = T[cfg.scan ? S_ON : S_OFF]; break; case M_SOUND: v = T[cfg.mt32 ? S_MT32 : S_ADLIB]; break; case M_ROMS: if (romState < 0 || (m && runMt && !mtOk && !romState)) v = T[S_NOROMS]; else if (romState > 0 || mtOk) v = "OK"; break; case M_MUSIC: v = std::to_string(cfg.music) + "%"; break; case M_VOICE: v = std::to_string(cfg.voice) + "%"; break; case M_FX: v = std::to_string(cfg.fx) + "%"; break; case M_LANG: v = T[S_LNAME]; if (cfg.lang && m && cfg.lang == runLang && !packOk && !packNew) v += std::string(" (") + T[S_NOPACK] + ")"; break;
+                std::string v; switch (i) { case M_FULL: v = T[cfg.full ? S_ON : S_OFF]; break; case M_ASPECT: v = T[S_A43 + cfg.aspect]; break; case M_FILTER: v = T[S_FSHARP + cfg.filter]; break; case M_SCAN: v = T[cfg.scan ? S_ON : S_OFF]; break; case M_SOUND: v = T[cfg.mt32 ? S_MT32 : S_ADLIB]; break; case M_ROMS: if (romState < 0 || (m && runMt && !mtOk && !romState)) v = T[S_NOROMS]; else if (romState > 0 || mtOk) v = "OK"; break; case M_MUSIC: v = std::to_string(cfg.music) + "%"; break; case M_VOICE: v = std::to_string(cfg.voice) + "%"; break; case M_FX: v = std::to_string(cfg.fx) + "%"; break; case M_ACH: v = std::to_string(feats.count()) + " / " + std::to_string(kFeatCount); break; case M_LANG: v = T[S_LNAME]; if (cfg.lang && m && cfg.lang == runLang && !packOk && !packNew) v += std::string(" (") + T[S_NOPACK] + ")"; break;
                     case M_CLOUD: v = armed == i ? T[S_CSURE] : T[cs == Cloud::Unavailable ? S_CNONE : cs == Cloud::SignedOut ? S_COUT : cs == Cloud::Starting ? S_CSTART : cs == Cloud::Syncing ? S_CSYNC : cs == Cloud::Failed ? S_CFAIL : S_CIDLE]; break; case M_RESTART: if (armed == i) v = T[S_AGAIN2]; break;
                     case M_UPDATE: { Updater::State u = upd.state(); v = armed == i ? T[S_AGAIN2] : u == Updater::Checking ? T[S_UCHECK] : u == Updater::Available ? T[upd.canInstall() ? S_UAVAIL : S_UPAGE] : u == Updater::Loading ? T[S_ULOAD] : u == Updater::Ready ? T[S_UREADY] : u == Updater::Failed ? T[S_UFAIL] : u == Updater::Current ? T[S_UCUR] : launcher ? T[S_ULAUNCH] : "-"; size_t p = v.find("%s"); if (p != std::string::npos) v.replace(p, 2, upd.latest()); break; } }
                 if (!v.empty()) text(r.x + r.w - 8 * s - width(v.c_str()), r.y + 3 * s, v.c_str(), armed == i ? 0xFFB070 : 0x8CE6FF);
@@ -280,6 +292,10 @@ int main(int argc, char** argv) {
         if (upd.state() == Updater::Available && !barUntil) { barUntil = now + 12000; if (updateNow) upd.install(); }
         if (updateNow && upd.state() == Updater::Ready) { upd.relaunch(); run = false; } if (updateNow && (upd.state() == Updater::Failed || now - born > 120000)) { exitCode = 1; run = false; }
         if (!menu && now < barUntil) { std::string v = T[S_UBAR]; size_t p = v.find("%s"); if (p != std::string::npos) v.replace(p, 2, upd.latest()); float w = width(v.c_str()) + 16 * s; SDL_FRect r{area.x + area.w - w - 8 * s, area.y + 8 * s, w, 20 * s}; SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND); SDL_SetRenderDrawColor(ren, 24, 14, 52, 230); SDL_RenderFillRect(ren, &r); SDL_SetRenderDrawColor(ren, 190, 90, 255, 255); SDL_RenderRect(ren, &r); text(r.x + 8 * s, r.y + 6 * s, v.c_str(), 0xFFD23C); }
+        if (!menu && noteOn) { // a new achievement: top centre, on the picture of the game
+            const Feats::Note& q = feats.notes.front(); std::string a, b, c; if (q.feat >= 0) { const Feat& f = kFeats[q.feat]; a = std::string(T[S_ACHNEW]) + "   +" + std::to_string(f.points); b = cfg.lang == 1 ? f.de : f.en; c = cfg.lang == 1 ? f.deHow : f.enHow; } else { b = T[S_ACHOLD]; b.replace(b.find("%s"), 2, std::to_string(q.count)); c = T[S_HELP]; }
+            float w = std::max({width(a.c_str()), width(b.c_str()), width(c.c_str())}) + 24 * s, h = (a.empty() ? 34 : 48) * s; SDL_FRect r{std::floor(dst.x + (dst.w - w) / 2), std::max(dst.y, area.y) + 8 * s, w, h}; SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND); SDL_SetRenderDrawColor(ren, 24, 14, 52, 240); SDL_RenderFillRect(ren, &r); SDL_SetRenderDrawColor(ren, 255, 210, 60, 255); SDL_RenderRect(ren, &r);
+            float y = r.y + 7 * s; for (auto& l : {std::pair<std::string&, uint32_t>{a, 0xFFD23C}, {b, 0xFFFFFF}, {c, 0xA0A0C0}}) if (!l.first.empty()) { text(std::floor(r.x + (w - width(l.first.c_str())) / 2), y, l.first.c_str(), l.second); y += 13 * s; } }
         if (hint) {
             std::string v = T[S_INTRO]; v.replace(v.find("%s"), 2, pad ? T[S_BTN + PadMap::kStart] : "Esc"); float w = width(v.c_str()) + 16 * s; skipBox = {dst.x + dst.w - w - 8 * s, std::max(dst.y, area.y) + (now < barUntil ? 34 : 8) * s, w, 20 * s};
             SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND); SDL_SetRenderDrawColor(ren, 24, 14, 52, 200); SDL_RenderFillRect(ren, &skipBox); SDL_SetRenderDrawColor(ren, 190, 90, 255, 255); SDL_RenderRect(ren, &skipBox); text(skipBox.x + 8 * s, skipBox.y + 6 * s, v.c_str(), 0xFFFFFF);
@@ -292,6 +308,6 @@ int main(int argc, char** argv) {
         SDL_RenderPresent(ren); if (dt < 7) SDL_Delay(5);
     }
     if (const char* q = SDL_getenv("HOBOKEN_LOAD_FILE"); q && played) std::ofstream(pth(q)) << spent / 1e4 / played << "\n"; // percent of real time that the emulation took, for tests/load.py
-    logLine("end"); saveCfg(cfg); m.reset(); cloud.finish(6000); Cloud::State fin = cloud.state(); if (fin == Cloud::Syncing || fin == Cloud::Starting) { SDL_HideWindow(win); std::_Exit(0); } // never hang on a dead network
+    logLine("end"); saveCfg(cfg); m.reset(); feats.close(); cloud.finish(6000); Cloud::State fin = cloud.state(); if (fin == Cloud::Syncing || fin == Cloud::Starting) { SDL_HideWindow(win); std::_Exit(0); } // never hang on a dead network
     if (pad) SDL_CloseGamepad(pad); return exitCode;
 }

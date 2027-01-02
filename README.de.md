@@ -24,6 +24,12 @@ Dann den Ordner mit `SLH.EXE` auswählen oder ins Fenster ziehen. `F11` oder `Al
 
 ![Einstellungen](docs/de/settings.png)
 
+## Erfolge
+
+![Erfolge](docs/de/achievements.png)
+
+Es gibt 20 Erfolge. `F12` > „Erfolge“ zeigt sie mit deinem Fortschritt. Lädst du einen älteren Spielstand, werden alle freigeschaltet, die er schon enthält. Drei hinterlassen keine Spur im Spielstand und zählen erst ab Version 0.9.0: die Pizzaschachtel, das Selbstgespräch und die Niederlage. In [RecompLauncher](https://recomplauncher.com/game/hoboken-engine) zählen sie auch für dein Profil dort.
+
 ## Updates
 
 Die App sucht beim Start und danach alle sechs Stunden auf GitHub nach einer neuen Version und zeigt sie oben rechts an. Unter `F12` > „Update“ lädt ein Klick sie herunter, prüft die Prüfsumme, tauscht die App aus und startet sie neu. Version 0.3.1 kann das noch nicht. RecompLauncher wird erkannt (`RECOMPLAUNCHER=1`): Dort ist der Updater aus, und Einstellungen und Spielstände liegen im Datenordner des Launchers. Bild, Ton und Sprache lassen sich direkt auf der Spielseite im Launcher einstellen. Andere Launcher, die Updates selbst verwalten, schalten das mit `--no-update` oder der Umgebungsvariable `HOBOKEN_NO_UPDATE=1` ab.
