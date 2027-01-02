@@ -26,6 +26,28 @@
     "opens": "game"
   },
   "saves": ["{data}/saves"],
+  "achievements": [
+    {"id": 1, "title": "Fourth-Rate but Willing", "description": "Complete your first mission", "points": 5, "type": "progression", "event": "first_mission", "icon": "flag"},
+    {"id": 2, "title": "All Stink, No Bang", "description": "Defuse the Limburger Bomb", "points": 10, "event": "limburger_bomb", "icon": "bomb"},
+    {"id": 3, "title": "Long Johns for Everyone", "description": "Bring Mineola its lead-lined longjohns", "points": 10, "event": "longjohns", "icon": "sun"},
+    {"id": 4, "title": "Off the Bottom Rung", "description": "Lead the League to Level 2", "points": 10, "type": "progression", "event": "league_level_2", "icon": "steps"},
+    {"id": 5, "title": "A League of Some Standing", "description": "Lead the League to Level 4", "points": 10, "type": "progression", "event": "league_level_4", "icon": "medal"},
+    {"id": 6, "title": "One for the Road", "description": "Only the very last mission is left", "points": 25, "type": "progression", "event": "last_mission", "icon": "hourglass"},
+    {"id": 7, "title": "Well-Deserved Retirement", "description": "Finish the game", "points": 50, "type": "win", "event": "the_end", "icon": "crown"},
+    {"id": 8, "title": "They Only Wanted to Play", "description": "Win your first fight", "points": 5, "event": "first_win", "icon": "swords"},
+    {"id": 9, "title": "Pest Control", "description": "Defeat 250 opponents", "points": 10, "event": "foes_250", "icon": "bug"},
+    {"id": 10, "title": "The Full Hundred", "description": "Win 100 fights", "points": 25, "event": "wins_100", "icon": "trophy"},
+    {"id": 11, "title": "Swept Clean", "description": "Rid a sector of every nasty element", "points": 10, "event": "sector_cleared", "icon": "sparkles"},
+    {"id": 12, "title": "Spring Cleaning", "description": "Rid all 24 sectors of every nasty element", "points": 50, "bonus": true, "event": "all_cleared", "icon": "star"},
+    {"id": 13, "title": "Local Knowledge", "description": "Visit every location in a sector", "points": 10, "event": "sector_explored", "icon": "compass"},
+    {"id": 14, "title": "Who Needs a Map?", "description": "Visit every location in all 24 sectors", "points": 50, "bonus": true, "event": "all_explored", "icon": "map"},
+    {"id": 15, "title": "Lunch Room Overflow", "description": "Have all 14 superheroes in the League", "points": 25, "event": "all_heroes", "icon": "together"},
+    {"id": 16, "title": "Glowing Personality", "description": "Get a superhero irradiated", "points": 5, "event": "irradiated", "icon": "bolt"},
+    {"id": 17, "title": "X-Ray Pepperoni", "description": "Let Mlle Pepperoni look into a pizza box", "points": 5, "event": "pizza_box", "icon": "secret"},
+    {"id": 18, "title": "My Own Best Listener", "description": "Talk to yourself", "points": 5, "event": "talk_to_self", "icon": "heart"},
+    {"id": 19, "title": "Evil-Doers Rejoice", "description": "Lose a fight for the first time", "points": 5, "event": "defeated", "icon": "skull"},
+    {"id": 20, "title": "Experience Millionaire", "description": "Get a superhero to 1 million experience", "points": 50, "bonus": true, "event": "million", "icon": "gem"}
+  ],
   "config": [
     {
       "format": "ini",

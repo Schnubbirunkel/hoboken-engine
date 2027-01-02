@@ -40,6 +40,9 @@ public:
     std::string said;                                   // the last text that the program wrote to the DOS screen, normally none
     bool failed() const { return cpu.fault || exit_ == 255 || !said.empty(); } // the game gave up by itself
     void autoFight(bool whole);                         // the game's own automatic fighting, for one round or to the end; does nothing outside a fight
+    struct Progress { bool valid = false; uint32_t loads = 0; int level = 0, missions = 0, wins = 0, foes = 0, cleared = 0, explored = 0, heroes = 0, glowing = 0, xp = 0, bomb = 0, longjohns = 0; }; // xp = the most experienced hero
+    Progress progress();                                // how far the player is; loads counts the saved games that were loaded
+    std::function<void(int group, int index)> onText;   // the game fetches a text of HOBOSTR.DAT to show it
     bool defeated();                                    // nobody in the party can fight any more
     std::string report();                               // for the log: processor, last files, unknown calls
     void release() { mouse(mx_, my_, 0); }              // lets go of the mouse buttons
@@ -78,6 +81,7 @@ private:
     struct Font { std::vector<uint8_t> d; bool load(const fs::path& p); size_t at(char c) const { return size_t(10 + (d[7] == 0xff ? 128 : 0) + (d[8] == 0xff ? 128 : 0)) + size_t(uint8_t(c) - 33) * d[2] * d[6]; } int width(const std::string& s) const; template <class F> void draw(int x, int y, const std::string& s, F dot) const; };
     Font text_, caps_; bool screens_ = false, pressed_ = false; uint16_t uiBp_ = 0, uiDs_ = 0; int idle_ = 0, wantMs_ = 0, hintX_ = 0, hintY_ = 0, hintH_ = 0, hintWrap_ = 206; std::string notice_, want_, hint_; bool hintSide_ = false, aside_ = false, asideBad_ = false, itemOk_ = false; int item_ = 0, itemMs_ = 0, ask_ = 0, wheel_ = 0; std::string itemText_; uint64_t noticeEnd_ = 0;
     uint16_t uiData() const { return uint16_t(uiDs_ - 0x3DA7 + 0x34D3); } void initScreens(const fs::path& exe); void screenCode(std::vector<uint8_t>& b, size_t n, long from); bool screenLoop(); bool scroll(); bool screenIdle(); bool button(bool down); int uiHero(); bool hintTick(); void drawHint();
+    uint16_t data_ = 0; uint32_t loads_ = 0; void watch(uint16_t ld);
     uint32_t objAt(int i); int objType(int i); void noFight(); bool objHas(int i, int attr); std::string objName(int i); int gear(int i, int& value); int listed(int& list, int& row); std::string look(int i); bool objMove(int i, int to, int how); std::vector<int> equipBest(int hero, int box);
     time_t bootTime_ = 0; int64_t clockSec_ = -1; tm clockTm_{}; tm clock();
     uint16_t allocMem(uint16_t paras, uint16_t& largest); bool resize(uint16_t seg, uint16_t paras, uint16_t& largest);

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(hoboken-engine VERSION 0.8.6 LANGUAGES C CXX)
+project(hoboken-engine VERSION 0.9.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
@@ -27,6 +27,13 @@ if(NOT MUNT_DIR)
   FetchContent_MakeAvailable(munt)
   set(MUNT_DIR ${munt_SOURCE_DIR})
 endif()
+# Achievements for RecompLauncher; does nothing when the game was started in another way.
+if(NOT RL_ACH_DIR)
+  FetchContent_Declare(recompachievements GIT_REPOSITORY https://github.com/elripalda/RecompAchievements.git GIT_TAG v1.2.0 GIT_SHALLOW ON SOURCE_SUBDIR none)
+  FetchContent_MakeAvailable(recompachievements)
+  set(RL_ACH_DIR ${recompachievements_SOURCE_DIR})
+endif()
+add_subdirectory(${RL_ACH_DIR}/sdk ${CMAKE_BINARY_DIR}/rl_achievements EXCLUDE_FROM_ALL)
 set(libmt32emu_SHARED OFF CACHE BOOL "" FORCE)
 set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
 add_subdirectory(${MUNT_DIR}/mt32emu ${CMAKE_BINARY_DIR}/mt32emu EXCLUDE_FROM_ALL)
@@ -41,10 +48,10 @@ string(REGEX REPLACE "(................................)" "\\1\n" LANG_DE "${LAN
 string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," LANG_DE "${LANG_DE}")
 file(WRITE ${CMAKE_BINARY_DIR}/lang_de.cpp.new "#include <cstddef>\nextern const unsigned char kLangDe[]; extern const size_t kLangDeSize;\nconst unsigned char kLangDe[] = {\n${LANG_DE}};\nconst size_t kLangDeSize = sizeof kLangDe;\n")
 configure_file(${CMAKE_BINARY_DIR}/lang_de.cpp.new ${CMAKE_BINARY_DIR}/lang_de.cpp COPYONLY)
-add_executable(hoboken-engine WIN32 src/main.cpp src/cpu.cpp src/vga.cpp src/machine.cpp src/extras.cpp src/audio.cpp src/dcl.cpp src/langpack.cpp src/log.cpp src/cloud.cpp src/mpu.cpp src/net.cpp src/update.cpp ${CMAKE_BINARY_DIR}/lang_de.cpp
+add_executable(hoboken-engine WIN32 src/main.cpp src/cpu.cpp src/vga.cpp src/machine.cpp src/extras.cpp src/audio.cpp src/dcl.cpp src/langpack.cpp src/log.cpp src/cloud.cpp src/mpu.cpp src/net.cpp src/update.cpp src/feats.cpp ${CMAKE_BINARY_DIR}/lang_de.cpp
   ${YMFM_DIR}/src/ymfm_opl.cpp ${YMFM_DIR}/src/ymfm_adpcm.cpp ${YMFM_DIR}/src/ymfm_pcm.cpp)
 target_include_directories(hoboken-engine PRIVATE ${YMFM_DIR}/src)
-target_link_libraries(hoboken-engine PRIVATE mt32emu Threads::Threads)
+target_link_libraries(hoboken-engine PRIVATE mt32emu rl_achievements Threads::Threads)
 target_compile_definitions(hoboken-engine PRIVATE HOBOKEN_VERSION="${PROJECT_VERSION}" HOBOKEN_GOOGLE_ID="${HOBOKEN_GOOGLE_ID}" HOBOKEN_GOOGLE_SECRET="${HOBOKEN_GOOGLE_SECRET}")
 # Package managers such as Homebrew ship only the shared library.
 if(TARGET SDL3::SDL3-static)

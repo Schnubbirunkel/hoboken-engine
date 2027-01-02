@@ -59,7 +59,7 @@ bool Machine::boot(const fs::path& game, const fs::path& save, string& err, cons
         uint8_t* p = &cpu.mem[ld * 16 + 0x130BC]; static const uint8_t sig[] = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x2A, 0x8B, 0x46, 0x0E, 0x2B, 0x46, 0x0A};
         if (!memcmp(p, sig, sizeof sig)) { p[0] = 0xF1; p[1] = 0xFB; p[2] = 0xCB; curPatched_ = intro = true; } }
     if (pack_.ok && !lang_.empty()) { std::vector<uint8_t> x; if (FILE* q = fopen(exe.string().c_str(), "rb")) { x.resize(0x4C000); x.resize(fread(x.data(), 1, x.size(), q)); fclose(q); } initWords(x, ld); }
-    initScreens(resolve("SLH.EXE", false));
+    initScreens(resolve("SLH.EXE", false)); watch(ld);
     SW(psp_, 0, 0x20CD); SW(psp_, 2, psp_ + all); SW(psp_, 0x2C, env); SW(psp_, 0x32, 20); SW(psp_, 0x34, 0x18); SW(psp_, 0x36, psp_); memset(&cpu.mem[psp_ * 16 + 0x18], 0xff, 20); cpu.mem[psp_ * 16 + 0x80] = 0; cpu.mem[psp_ * 16 + 0x81] = 13;
     for (int i = 0; i < 5; i++) { files_[i] = std::make_shared<File>(); files_[i]->dev = true; }
     dtaS_ = psp_; cpu.s[DS] = cpu.s[ES] = psp_; cpu.s[SS] = ld + H(7); cpu.w(SP) = H(8); cpu.s[CS] = ld + H(11); cpu.ip = H(10); cpu.fl = IF | 2;
@@ -79,6 +79,19 @@ void Machine::autoFight(bool whole) {
 // A saved game does not hold the state of a fight, and after a defeat the game forgets to clear it: "You can't rest in the middle of combat", until the program is started again.
 // The values are those that a won fight leaves behind.
 void Machine::noFight() { uint16_t d = cpu.s[SS]; for (int o : {0x2E59, 0x2E63, 0x31F4, 0x31F5, 0x31FC, 0x31FE, 0x31FF, 0x3206, 0x3209, 0x320A}) cpu.wr(d, uint16_t(o), 0, 1); cpu.wr(d, 0x3207, 1, 1); }
+// The function that fetches a text by its number ("push bp; mov bp, sp; sub sp, 1Ah") tells us which one: "sub sp" becomes "F1 F4 nop".
+void Machine::watch(uint16_t ld) {
+    uint8_t* p = &cpu.mem[ld * 16 + 0x23D4]; static const uint8_t sig[] = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x1A, 0x57, 0x56, 0x81, 0x7E, 0x08, 0x00, 0xF0}; if (memcmp(p, sig, sizeof sig)) return; // another version of the game
+    p[3] = 0xF1; p[4] = 0xF4; p[5] = 0x90; data_ = uint16_t(ld + (0x44C70 - 0x7200) / 16);
+}
+Machine::Progress Machine::progress() {
+    Progress p; p.loads = loads_; if (!data_ || intro) return p; uint16_t d = data_, old = uiDs_; auto b = [&](int o) { return int(cpu.rd(d, uint16_t(o), 1)); }; auto w = [&](int o) { return int(W(d, uint16_t(o))); };
+    p.level = b(0x191); p.wins = w(0x31F2); p.foes = w(0x31F6); p.cleared = b(0x31FA); p.explored = b(0x1A2); p.missions = p.level > 1; for (int i = 0; i < 5; i++) p.missions += b(0x37BA + i) == 1;
+    p.bomb = p.level > 1 || b(0x37BA) == 1; p.longjohns = p.level > 3 || (p.level == 3 && b(0x37BA) == 1); // each level has five missions, and all of them have to be done before the next one
+    uiDs_ = d; uint16_t t = W(d, 0x78A4); int n = t ? int(W(t, 0x246)) : 0, seen = 0; // the heroes are the objects 356 to 369; one who has not joined yet is nowhere
+    if (n > 369 && n < 2000) for (int i = 356; i <= 369; i++) if (uint32_t a = objAt(i); a && a < 0xA0000 && objType(i) == 6) { seen++; p.heroes += (cpu.mem[a + 8] | cpu.mem[a + 9]) != 0; p.glowing += objHas(i, 0x35); p.xp = std::max(p.xp, int(std::min<uint32_t>(uint32_t(cpu.mem[a + 0x14] | cpu.mem[a + 0x15] << 8 | cpu.mem[a + 0x16] << 16) | uint32_t(cpu.mem[a + 0x17]) << 24, 99999999))); }
+    uiDs_ = old; p.valid = seen == 14 && p.level >= 1 && p.level <= 8 && p.wins <= w(0x31F8) && p.cleared <= 24 && p.explored <= 24 && b(0x190) >= 0 && b(0x190) <= 9; return p;
+}
 string Machine::report() {
     string s = status() + "\n  files:"; for (auto& f : opened_) s += " " + f; if (!unknown.empty()) s += "\n  unknown:"; for (auto& u : unknown) s += " [" + u.first + "]"; if (!said.empty()) s += "\n  text: " + said; return s;
 }
@@ -287,7 +300,7 @@ void Machine::dos() {
     case 0x2C: { cpu.cycles += 600; clockAt_ = (cpu.cycles / kClock + 1) * kClock; tm q = clock(); cpu.w(CX) = q.tm_hour << 8 | q.tm_min; cpu.w(DX) = q.tm_sec << 8 | (cpu.cycles / kClock * kClock / (kCyclesPerMs * 10) % 100); break; }
     case 0x30: cpu.w(AX) = 0x0005; cpu.w(BX) = cpu.w(CX) = 0; break; case 0x33: cpu.b(2) = 0; break; case 0x36: cpu.w(AX) = 16; cpu.w(BX) = 0x7fff; cpu.w(CX) = 512; cpu.w(DX) = 0x7fff; break;
     case 0x3C: case 0x5B: open(true, 2); break; case 0x3D: open(false, al); break; case 0x3E: if (file()) { files_.erase(bx); ret(true, al); } else ret(false, 6); break;
-    case 0x3F: { File* f = file(); if (!f) { ret(false, 6); break; } if (!f->f) { ret(true, 0); break; } std::vector<uint8_t> b(cx); long from = f->exe ? ftell(f->f) : -1; size_t n = fread(b.data(), 1, cx, f->f); f->got += n; if (f->game && f->got > 16000) { f->game = false; noFight(); } Mpu::fitTracks(b, n); heroPick(b, n); screenCode(b, n, from); for (size_t i = 0; i < n; i++) cpu.wr(ds, dx + i, b[i], 1); if (f->voc) soundRead(f->f, n, (ds * 16u + dx) & 0xFFFFF); if (cpu.frames && n > 14000 && !memcmp(b.data(), "Headquarters\0Lunch", 18)) nameBlock(ds, dx, int(n)); cpu.cycles += n / 8; ret(true, n); break; }
+    case 0x3F: { File* f = file(); if (!f) { ret(false, 6); break; } if (!f->f) { ret(true, 0); break; } std::vector<uint8_t> b(cx); long from = f->exe ? ftell(f->f) : -1; size_t n = fread(b.data(), 1, cx, f->f); f->got += n; if (f->game && f->got > 16000) { f->game = false; noFight(); loads_++; } Mpu::fitTracks(b, n); heroPick(b, n); screenCode(b, n, from); for (size_t i = 0; i < n; i++) cpu.wr(ds, dx + i, b[i], 1); if (f->voc) soundRead(f->f, n, (ds * 16u + dx) & 0xFFFFF); if (cpu.frames && n > 14000 && !memcmp(b.data(), "Headquarters\0Lunch", 18)) nameBlock(ds, dx, int(n)); cpu.cycles += n / 8; ret(true, n); break; }
     case 0x40: { File* f = file(); if (!f) { ret(false, 6); break; } if (!f->f) { for (int i = 0; i < cx; i++) say(uint8_t(cpu.rd(ds, dx + i, 1))); ret(true, cx); break; } fflush(f->f); long at = ftell(f->f); fseek(f->f, at, SEEK_SET); if (!cx) { fs::path q; ret(true, 0); break; } for (int i = 0; i < cx; i++) fputc(cpu.rd(ds, dx + i, 1), f->f); fflush(f->f); fseek(f->f, 0, SEEK_CUR); ret(true, cx); break; }
     case 0x41: { fs::path p = resolve(str(ds, dx), false); std::error_code ec; if (!p.empty() && p.parent_path() == save_ && fs::remove(p, ec)) { if (onDeleted) onDeleted(p.filename().string()); ret(true, 0); } else ret(false, 2); break; }
     case 0x42: { File* f = file(); if (!f) { ret(false, 6); break; } if (!f->f) { ret(true, 0); cpu.w(DX) = 0; break; } fseek(f->f, int32_t(uint32_t(cx) << 16 | dx), al == 0 ? SEEK_SET : al == 1 ? SEEK_CUR : SEEK_END); uint32_t p = ftell(f->f); ret(true, p); cpu.w(DX) = p >> 16; break; }
@@ -315,6 +328,7 @@ bool Machine::hle(uint8_t n) {
     case 0xF8: { string t = printObject(); uint16_t o = ringText(t); dot_ = !t.empty() && t.back() == '.' ? o : 0; cpu.w(AX) = o; cpu.w(DX) = 0xF100; break; }
     case 0xF6: commandLine(); break;
     case 0xF7: { uint16_t o = ringText(langEncode(german::number(int16_t(W(cpu.s[SS], cpu.w(SP) + 4))))); cpu.w(AX) = o; cpu.w(DX) = 0xF100; break; }
+    case 0xF4: { uint16_t bp = cpu.w(BP), g = W(cpu.s[SS], bp + 8); cpu.w(SP) -= 0x1A; if (!aside_ && onText && g >= 0xF000 && g < 0xF100) onText(g & 0xFF, W(cpu.s[SS], bp + 6)); break; } // see watch()
     case 0xFB: curDs_ = cpu.s[DS]; break; // replaces the game's software pointer
     case 0xFD: { uint32_t sp = cpu.r[SP]; memcpy(cpu.r, cbR_, sizeof cbR_); cpu.r[SP] = sp; uint16_t cs = cpu.s[CS]; memcpy(cpu.s, cbSg_, sizeof cbSg_); cpu.s[CS] = cs; inCb_ = false; break; }
     case 0x09: keyIrq(); isr_ &= ~2; break; case 0x0A: case 0x0B: case 0x0C: case 0x0D: case 0x0E: case 0x0F: isr_ &= isr_ - 1; break;
