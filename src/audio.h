@@ -16,7 +16,7 @@ public:
     std::vector<float> mix;                              // interleaved stereo, consumed by the front end
     bool mt32Open(const std::string& romDir);            // needs the user's own MT-32 or CM-32L ROM files
     bool mt32() const; std::string mt32Name;
-    Mpu mpu;
+    Mpu mpu; bool midiSent = false;                      // in the last millisecond
     void loaded(uint32_t at, uint32_t n, bool fx, float gain); // what the sound file put into memory there: speech or an effect, and how far to turn it down
     std::vector<uint8_t>* midiLog = nullptr;
     float musicVol = 1.0f, voiceVol = 1.0f, fxVol = 1.0f; bool keep = true; uint64_t dspBytes = 0; uint32_t oplKeyOns = 0;

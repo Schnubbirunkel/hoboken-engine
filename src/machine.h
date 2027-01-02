@@ -33,6 +33,7 @@ public:
     bool hostCursor() const { return curPatched_; }     // true when the front end has to draw the pointer
     bool cursor(Cursor& c);                             // false = hidden
     std::function<void(const std::string&)> onSaved, onDeleted;  // saved game slots
+    std::function<void(const std::string&)> onMusic;    // for the log: the music of the MT-32 got stuck
     bool intro = false, skipIntro = false;              // the opening runs; skipIntro: the front end is skipping it
     bool german = false;                                // language of our own additions (extras.cpp)
     bool finished() const { return done_; }
@@ -73,7 +74,7 @@ private:
     // words built into the program: known addresses -> translated copy in the unused ROM area
     std::vector<uint16_t> frameLow_ = std::vector<uint16_t>(65536); LangPack pack_; std::map<uint32_t, uint16_t> words_; uint32_t saveFull_ = 0, saveOver_ = 0; std::map<uint32_t, std::pair<uint16_t, uint16_t>> onWords_; std::map<uint16_t, std::string> nameOf_; uint16_t dg_ = 0, names_ = 0, dot_ = 0, romAt_ = 0x1000, ring_ = 0xE000; std::map<std::string, uint16_t> rom_;
     uint16_t romText(const std::string& s); uint16_t ringText(const std::string& s); void initWords(const std::vector<uint8_t>& exe, uint16_t ld); void nameBlock(uint16_t seg, uint16_t off, int n); std::string printObject(); void commandLine(); void enterFrame(); int argBytes(uint16_t ip, uint16_t cs);
-    bool curPatched_ = false; uint16_t curDs_ = 0; uint64_t curSeen_ = 0; int dirtyMs_ = 0; void frameTick();
+    bool curPatched_ = false; uint16_t curDs_ = 0; uint64_t curSeen_ = 0; int dirtyMs_ = 0; void frameTick(); int still_ = 0, repeats_ = 0; void musicTick(bool sent);
     // extras.cpp: hints and the button for the best gear on the hero screens
     struct Font { std::vector<uint8_t> d; bool load(const fs::path& p); size_t at(char c) const { return size_t(10 + (d[7] == 0xff ? 128 : 0) + (d[8] == 0xff ? 128 : 0)) + size_t(uint8_t(c) - 33) * d[2] * d[6]; } int width(const std::string& s) const; template <class F> void draw(int x, int y, const std::string& s, F dot) const; };
     Font text_, caps_; bool screens_ = false, pressed_ = false; uint16_t uiBp_ = 0, uiDs_ = 0; int idle_ = 0, wantMs_ = 0, hintX_ = 0, hintY_ = 0, hintH_ = 0, hintWrap_ = 206; std::string notice_, want_, hint_; bool hintSide_ = false, aside_ = false, asideBad_ = false, itemOk_ = false; int item_ = 0, itemMs_ = 0, ask_ = 0, wheel_ = 0; std::string itemText_; uint64_t noticeEnd_ = 0;

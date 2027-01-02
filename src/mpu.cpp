@@ -1,10 +1,11 @@
 #include "mpu.h"
 #include <algorithm>
 void Mpu::reset() { for (auto& t : t_) t = Track{}; in_.clear(); ask_.clear(); buf_.clear(); cur_ = -1; play_ = cond_ = toHost_ = uart_ = false; cmd_ = -1; wsd_ = 0; mask_ = 0; tempo_ = 100; rel_ = 0x40; base_ = 120; acc_ = 0; hostAcc_ = 0; std::fill(played_, played_ + 8, 0); }
-uint8_t Mpu::read() { if (in_.empty()) return 0xFE; uint8_t v = in_.front(); in_.pop_front(); irq = !in_.empty(); return v; }
+uint8_t Mpu::read() { open_ = 0; if (in_.empty()) return 0xFE; uint8_t v = in_.front(); in_.pop_front(); irq = !in_.empty(); return v; }
 // Stopping or starting withdraws what the host has not read yet. Otherwise a request or end mark of the old piece is taken for one of the new piece.
 void Mpu::withdraw() { in_.erase(std::remove_if(in_.begin(), in_.end(), [](uint8_t v) { return (v >= 0xF0 && v <= 0xF9) || v == 0xFC; }), in_.end()); ask_.clear(); cur_ = -1; buf_.clear(); }
 void Mpu::write(int port, uint8_t v) {
+    open_ = 0;
     if (port & 1) { if (uart_ && v != 0xFF) return; in_.push_front(0xFE); irq = true; command(v); return; }   // acknowledge comes before queued requests
     if (uart_) { midi.push_back(v); return; }
     if (cmd_ >= 0) { uint8_t c = uint8_t(cmd_); cmd_ = -1; argument(c, v); if (c == 0xE0 && cur_ >= 0 && buf_.size() == 1) trackByte(0xF8); return; }   // a tempo change sent in place of a track event completes that event
@@ -57,7 +58,13 @@ void Mpu::fire(int k) {
     t.on = false; if (k == 8) return; bool any = false; for (int i = 0; i < 8; i++) any |= t_[i].on; if (!any) { play_ = false; push(0xFC); }
 }
 void Mpu::tick() { for (int i = 8; i >= 0; i--) if (t_[i].on) { t_[i].count--; if (t_[i].full && t_[i].count <= 0) fire(i); if (!play_) return; } }
+std::string Mpu::state() const {
+    std::string s = "play=" + std::to_string(play_) + " request=" + std::to_string(cur_) + " bytes=" + std::to_string(buf_.size()) + " unread=" + std::to_string(in_.size()) + " waiting=" + std::to_string(ask_.size()) + " repeats=" + std::to_string(repeats) + " tempo=" + std::to_string(tempo_) + " tracks:";
+    for (auto& t : t_) s += " " + std::to_string(t.count) + (t.on ? "+" : "-"); return s;
+}
 void Mpu::advance(double us) {
+    // A request that got lost in the host would leave the piece standing on its last notes for good. The host only remembers that a track asked, so asking again does no harm.
+    if (play_ && !uart_ && cur_ >= 0 && in_.empty()) { if ((open_ += us) >= 500000) { open_ = 0; repeats++; buf_.clear(); cmd_ = -1; push(cur_ == 8 ? 0xF9 : uint8_t(0xF0 + cur_)); } } else open_ = 0;
     if (uart_ || (!play_ && !toHost_)) return; double per = 60e6 / (double(tempo_) * rel_ / 64.0 * base_); acc_ += us;
     while (acc_ >= per) { acc_ -= per; if (play_) tick(); if (toHost_) { hostAcc_ += 4; if (hostAcc_ >= hostRate_) { hostAcc_ -= hostRate_; push(0xFD); } } }
 }

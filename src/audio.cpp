@@ -65,7 +65,7 @@ void Audio::loaded(uint32_t at, uint32_t n, bool fx, float gain) {
 uint8_t Audio::dmaRead(int p) { uint16_t v = p == 2 ? dAddr_ : dCnt_; ff_ = !ff_; return ff_ ? v : v >> 8; }
 bool Audio::tick(const uint8_t* mem) {
     bool irq = irqReq_; irqReq_ = false; frac_ += kRate / 1000.0; int n = int(frac_); frac_ -= n;
-    mpu.advance(1000); auto& md = mpu.midi; if (midiLog) midiLog->insert(midiLog->end(), md.begin(), md.end());
+    mpu.advance(1000); auto& md = mpu.midi; midiSent = !md.empty(); if (midiLog) midiLog->insert(midiLog->end(), md.begin(), md.end());
     if (mt_) { if (!md.empty()) mt32emu_parse_stream(mt_->c, md.data(), uint32_t(md.size())); mtBuf_.assign(size_t(n) * 2, 0.f); if (!md.empty() || mt32emu_is_active(mt_->c)) mt32emu_render_float(mt_->c, mtBuf_.data(), uint32_t(n)); } md.clear();
     for (int i = 0; i < n; i++) {
         opos_ += opl_->chip.sample_rate(3579545) / double(kRate);

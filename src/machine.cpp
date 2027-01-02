@@ -86,11 +86,17 @@ void Machine::service() {
     if (!(cpu.fl & IF)) return;
     uint8_t p = irr_ & ~pic_;
     if (p) for (int i = 0; i < 8; i++) { if (isr_ >> i & 1) break; if (p >> i & 1) { irr_ &= ~(1 << i); isr_ |= 1 << i; cpu.interrupt(8 + i); return; } }
-    if (!inCb_ && !isr_ && (pend_ & cbMask_)) {
+    // Not right before the return of the last call: with a slow processor and a pointer that moves all the time, calls would pile up until the stack runs into the data of the music.
+    if (!inCb_ && !isr_ && (pend_ & cbMask_) && !(cpu.s[CS] == 0xF000 && cpu.ip == 0x902)) {
         memcpy(cbR_, cpu.r, sizeof cbR_); memcpy(cbSg_, cpu.s, sizeof cbSg_); cpu.push(cpu.fl); cpu.push(cpu.s[CS]); cpu.push(cpu.ip);
         cpu.w(AX) = pend_ & cbMask_; cpu.w(BX) = mb_; cpu.w(CX) = mx_ * (vga.mode == 0x13 ? 2 : 1); cpu.w(DX) = my_; cpu.w(SI) = 0; cpu.w(DI) = 0; pend_ = 0; inCb_ = true;
         cpu.mem[0xF0900] = 0xF1; cpu.mem[0xF0901] = 0xFD; cpu.mem[0xF0902] = 0xCF; cpu.push(0xF000); cpu.push(0x900); cpu.s[CS] = cbS_; cpu.ip = cbO_;
     }
+}
+void Machine::musicTick(bool sent) { // a piece that plays is never silent for more than 11 seconds
+    still_ = audio.mpu.playing() && !sent ? still_ + 1 : 0; bool again = audio.mpu.repeats != repeats_; repeats_ = audio.mpu.repeats; if (still_ != 15000 && !(again && repeats_ <= 20)) return;
+    if (!onMusic) return; uint16_t d = curDs_ ? curDs_ : cpu.s[SS]; char b[200]; snprintf(b, 200, " isr=%02X irr=%02X pic=%02X piece=%04X flags=%04X volume=%d clock=%d/%d depth=%d stop=%d sp=%04X", isr_, irr_, pic_, W(d, 0x618A), W(d, 0x618C), W(d, 0x6186), W(d, 0x61A6), W(d, 0x61A8), W(d, 0x61BA), W(d, 0x6120), cpu.w(SP));
+    onMusic((again ? "music: a request was lost and made again, " : "music: nothing for 15 seconds, ") + audio.mpu.state() + b + "\n  " + status());
 }
 void Machine::frameTick() {
     // Publish once drawing has paused for 1 ms, or after 30 ms of continuous drawing (long fades).
@@ -108,7 +114,7 @@ void Machine::runCycles(uint64_t n) {
     uint64_t end = cpu.cycles + n;
     while (cpu.cycles < end && !done_ && !cpu.fault) {
         if (cpu.cycles >= nextTick_) { irq(0); uint64_t per = uint64_t(pit_) * kCyclesPerMs / 1193; nextTick_ += per; if (nextTick_ < cpu.cycles) nextTick_ = cpu.cycles + per; }
-        while (cpu.cycles >= nextMs_) { nextMs_ += kCyclesPerMs; if (audio.tick(cpu.mem.data())) irq(5); if (audio.mpu.irq) irq(2); frameTick(); }
+        while (cpu.cycles >= nextMs_) { nextMs_ += kCyclesPerMs; if (audio.tick(cpu.mem.data())) irq(5); if (audio.mpu.irq) irq(2); musicTick(audio.midiSent); frameTick(); }
         if (!keys_.empty() && !(irr_ & 2) && !(isr_ & 2)) { scan_ = keys_.front(); asc_ = keys_.front() >> 8; keys_.pop_front(); irq(1); }
         // When the game only waits, go straight to the next event. The wait goes on until an interrupt changes something that the loop looks at, or the clock it reads moves on.
         uint64_t ev = std::min(end, std::min(nextTick_, nextMs_)); bool due = (irr_ & ~pic_) || pend_;
