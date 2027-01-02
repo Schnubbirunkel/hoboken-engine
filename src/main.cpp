@@ -99,7 +99,7 @@ int main(int argc, char** argv) {
         case M_LANG: cfg.lang = (cfg.lang + d + 4) % 4; break; case M_FOLDER: pick(); break;
         case M_UPDATE: switch (upd.state()) { case Updater::Available: if (upd.canInstall()) upd.install(); else SDL_OpenURL("https://github.com/Schnubbirunkel/hoboken-engine/releases/latest"); break; case Updater::Ready: if (!m || was == i) { if (upd.relaunch()) run = false; } else armed = i; break; case Updater::Current: case Updater::Failed: upd.check(); break; default: break; } break; case M_RESTART: if (!m && !over) break; if (was == i || !m) { std::string g = cfg.game; start(g); menu = false; } else armed = i; break; case M_QUIT: run = false; break; } saveCfg(cfg); };
     // Game controller: what sticks and buttons do is set in cfg.pad. held = pressed now, live = pressed in the game and not in the menu.
-    SDL_Gamepad* pad = nullptr; uint32_t held = 0, live = 0; int navDir = 0; uint64_t navAt = 0; bool padMode = false; float gx = 160, gy = 100; Steps padSteps(70, 420, 220), arrows(50, 400, 90); int btn = 0, padBtn = 0; int romState = 0;
+    SDL_Gamepad* pad = nullptr; uint32_t held = 0, live = 0; int navDir = 0; uint64_t navAt = 0; bool padMode = false; float gx = 160, gy = 100; Steps padSteps(70, 420, 220), arrows(50, 400, 90); int btn = 0, padBtn = 0; int romState = 0; float wheel = 0;
     auto tap = [&](int sc, uint8_t a = 0) { if (m) { m->key(uint8_t(sc), true, a); m->key(uint8_t(sc), false); } };
     auto type = [&](const char* t) { for (; *t; t++) tap(0x56, uint8_t(*t)); };
     auto listPad = [&] { // every controller has these; paddles and the like only appear when they exist
@@ -169,7 +169,7 @@ int main(int argc, char** argv) {
                 if (!m) { if (dn) { if (over) again(); else pick(); } break; }
                 if (SDL_FPoint p{e.button.x * scx, e.button.y * scy}; dn && hint && SDL_PointInRectFloat(&p, &skipBox) && skip()) break;
                 int bit = e.button.button == SDL_BUTTON_LEFT ? 1 : e.button.button == SDL_BUTTON_RIGHT ? 2 : 0; btn = dn ? btn | bit : btn & ~bit; toGame(e.button.x, e.button.y); break; }
-            case SDL_EVENT_MOUSE_WHEEL: if (menu && padPage && e.wheel.y) { navigate(e.wheel.y > 0 ? 1 : 2); } break;
+            case SDL_EVENT_MOUSE_WHEEL: if (menu) { if (padPage && e.wheel.y) navigate(e.wheel.y > 0 ? 1 : 2); } else if (m) { wheel -= e.wheel.y * 3; int n = int(wheel); wheel -= float(n); if (n) m->wheel(n); } break; // three lines per notch, touchpads send fractions
             case SDL_EVENT_WINDOW_FOCUS_LOST: letGo(); if (m) { m->modifiers(false, false, false); m->release(); } btn = 0; break;
             case SDL_EVENT_DROP_FILE: if (e.drop.data) {
                 std::string d = e.drop.data; if (d.size() > 5 && d.compare(d.size() - 5, 5, ".lang") == 0) { fs::path f = pth(d); std::error_code ec; if (loadLangPack(f).ok) { fs::copy_file(f, pth(gPref) / f.filename(), fs::copy_options::overwrite_existing, ec); packNew = !ec; } } else start(d); } break;

@@ -92,6 +92,17 @@ bool Machine::button(bool down) { // drawn like the others; the game paints over
     for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) { uint16_t o = uint16_t((kButton.y + y) * 320 + kButton.x + x); if (vga.read(o) != px[y * w + x]) { vga.write(o, px[y * w + x]); same = false; } }
     return !same;
 }
+// The mouse wheel. Page and selection move together as with Page Up and Page Down, because the scroll bar shows the selection.
+// The game redraws its lists after a key that moved the selection: that key is Up, and the step it takes is added beforehand.
+bool Machine::scroll() {
+    uint16_t d = uiData(); int lists = W(cpu.s[SS], uint16_t(uiBp_ - 2)), by = wheel_; if (W(0, 0x41A) != W(0, 0x41C)) return false; // the game has a key to read first
+    wheel_ = 0; if (lists < 1 || lists > 2 || (mb_ & 1)) return false;
+    int active = B(d, 0x8D20) & 1, list = active; for (int i = 0; i < lists; i++) if (mx_ >= int(W(uiDs_, 0x4C00 + 2 * i)) && mx_ <= int(W(uiDs_, 0x4C04 + 2 * i)) && my_ >= int(W(uiDs_, 0x4C08)) && my_ <= int(W(uiDs_, 0x4C0A))) list = i;
+    const int page = 11; int n = W(d, uint16_t(0x497C + 2 * list)), top = W(d, uint16_t(0x4CD8 + 2 * list)), at = W(d, uint16_t(0x4978 + 2 * list)); if (n <= page || n > 100) return false;
+    int t = std::clamp(top + by, 0, n - page), s = std::clamp(at + by, t, std::min(n, t + page) - 1); if (t == top && s == at) return false;
+    SW(d, uint16_t(0x4CD8 + 2 * list), uint16_t(t)); SW(d, uint16_t(0x4978 + 2 * list), uint16_t(s)); SW(d, uint16_t(0x4978 + 2 * active), uint16_t(W(d, uint16_t(0x4978 + 2 * active)) + 1));
+    uint16_t k = W(0, 0x41C); SW(0x40, k, 0x4800); SW(0, 0x41C, k + 2 >= 0x3E ? 0x1E : k + 2); return true;
+}
 // One round of the loop. Returns true when something happened, otherwise the game counts as waiting.
 bool Machine::screenLoop() {
     cpu.w(SP) += 8; uiBp_ = cpu.w(BP); uiDs_ = cpu.s[DS]; uint16_t ev = cpu.w(AX), d = uiData(); bool news = false; // the instructions that the hook replaces
@@ -105,6 +116,7 @@ bool Machine::screenLoop() {
                 notice_ = t; noticeEnd_ = cpu.cycles + 6000ull * kCyclesPerMs; if (!got.empty()) { SW(d, 0x4F7A, 23 + 34 * i); SW(d, 0x4F7E, 165); SW(W(cpu.s[SS], uint16_t(uiBp_ + 0xC)), W(cpu.s[SS], uint16_t(uiBp_ + 0xA)), 0xFFFF); ev = 1; } } } // a click on the portrait, as if another one had been selected, makes the game show the new things
         if (button(pressed_ && over)) news = true;
     }
+    if (wheel_ && !ev && scroll()) news = true;
     cpu.w(AX) = ev; SW(cpu.s[SS], uint16_t(uiBp_ - 8), ev); return news;
 }
 // ---------------------------------------------------------------- the hint
@@ -121,6 +133,7 @@ string Machine::look(int i) {
     auto keep = std::make_tuple(opened_, said, unknown, rom_, romAt_, words_, onWords_, nameOf_, ring_, dot_, names_, done_, exit_, find_, findPos_, psp_, dtaS_, dtaO_, clockAt_, curDs_);
     aside_ = true; asideBad_ = false;
     cpu.aside([&] {
+        uint8_t* e = &cpu.mem[Cpu::lin(seg(0x238C), 0xB04)]; if (e[1] == 0x52 && e[2] == 0x0E) { e[1] = 0xAB; e[2] = 0x0D; e[8] = e[9] = 0; } // still loaded from a LOOK of the player: that entry only takes calls from the game, so have it loaded afresh
         cpu.fl &= ~uint32_t(IF); cpu.w(SP) -= 64; cpu.push(uint16_t(i)); cpu.push(0xF000); cpu.push(0xFFF0); cpu.s[CS] = seg(0x238C); cpu.ip = 0xB04; const uint16_t show = seg(0x228C);
         for (int n = 0; n < 3000000 && !asideBad_ && !done_ && !cpu.fault && !cpu.halted && !(cpu.s[CS] == 0xF000 && cpu.ip == 0xFFF0); n++) { if (cpu.s[CS] == show && cpu.ip == 0xFB2) { const char* p = reinterpret_cast<const char*>(&cpu.mem[Cpu::lin(uiData(), 0x391A)]); t.assign(p, strnlen(p, 1200)); break; } cpu.step(); } });
     aside_ = false; files_ = files; size_t k = 0; for (auto& f : files_) { if (f.second->f) fseek(f.second->f, at[k].first, SEEK_SET); f.second->got = at[k++].second; }
@@ -134,6 +147,7 @@ bool Machine::screenIdle() { // is the loop waiting for input, or has the game o
 }
 bool Machine::hintTick() { // every millisecond; true = the picture has to be drawn again
     if (!uiBp_) return false; idle_ = screenIdle() ? 80 : std::max(0, idle_ - 1); string t; Box at{}; int wrap = 206, rest = 200; bool side = false; const Words& q = kWords[german]; uint16_t d = uiData();
+    if (!idle_) wheel_ = 0;
     if (idle_ && vga.mode == 0x13 && frameH == 200) {
         int mode = B(d, 0x4906), n = std::min<int>(B(uiDs_, 0x190), 9), hero = 0;
         if (mode == Cabinet) { at = kButton; if (cpu.cycles >= noticeEnd_) notice_.clear(); int i = uiHero(); if (!notice_.empty()) t = notice_; else if (at.has(mx_, my_) && i >= 0 && !pressed_) t = fill(langEncode(q.about), objName(W(uiDs_, 0x1A4 + 2 * i))); }
