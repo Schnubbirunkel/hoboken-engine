@@ -51,6 +51,7 @@ Additions to the original, and one well-hidden feature of it:
 - **Skip the intro:** with the button in the top right corner, with `Esc`, or with Start on a controller.
 - **What cures a condition?** Rest the mouse on "Paranoid", "Glowing" or any other condition. A hint shows how the hero gets rid of it and how good the chances are. This works on the hero page, in the party summary and in the lunch room.
 - **Best gear:** at the storage cabinet this button gives the selected hero the strongest weapons and the best armor from the cabinet. What they replace goes back into it.
+- **Long lists:** the mouse wheel scrolls the list under the mouse.
 - **What does an item do?** Rest the mouse on it for a moment and you see the same text as with "Look": on the hero page, at the storage cabinet, in shops and in the lunch room.
 - **Hand gear on:** this works on the road, too, the original just hides it well. Choose "Hero" on the map, hold the item and drag it to the portrait of another hero. On a controller, hold A and drag with the stick.
 - **Swap heroes faster:** in the lunch room "Add" works right after "Remove". In the original you have to click the portrait at the top first.

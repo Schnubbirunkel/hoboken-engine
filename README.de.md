@@ -47,6 +47,7 @@ Die App sucht beim Start und danach alle sechs Stunden auf GitHub nach einer neu
 - **Intro überspringen:** mit dem Knopf oben rechts, mit `Esc` oder mit Start am Controller.
 - **Was hilft gegen den Zustand?** Halte die Maus auf „Paranoid“, „Strahlt“ oder einen anderen Zustand. Ein Hinweis zeigt, wie der Held ihn loswird und wie gut die Chancen stehen. Das klappt auf der Heldenseite, in der Gruppen-Übersicht und in der Kantine.
 - **Beste Ausrüstung:** Am Lagerschrank gibt dieser Knopf dem gewählten Helden die stärksten Waffen und den besten Schutz aus dem Schrank. Was dadurch ersetzt wird, kommt zurück in den Schrank.
+- **Lange Listen:** Das Mausrad scrollt die Liste unter der Maus.
 - **Was kann der Gegenstand?** Halte die Maus kurz darauf, dann siehst du dasselbe wie über „Look“: auf der Heldenseite, am Lagerschrank, im Laden und in der Kantine.
 - **Ausrüstung weitergeben:** Das geht auch unterwegs, im Original ist es nur gut versteckt. Wähle auf der Karte „Hero“, halte den Gegenstand fest und zieh ihn auf das Porträt eines anderen Helden. Mit dem Controller: A halten und mit dem Stick ziehen.
 - **Helden schneller tauschen:** In der Kantine geht nach „Remove“ direkt „Add“. Im Original musst du erst oben auf das Porträt klicken.

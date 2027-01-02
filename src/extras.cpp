@@ -98,8 +98,8 @@ bool Machine::scroll() {
     uint16_t d = uiData(); int lists = W(cpu.s[SS], uint16_t(uiBp_ - 2)), by = wheel_; if (W(0, 0x41A) != W(0, 0x41C)) return false; // the game has a key to read first
     wheel_ = 0; if (lists < 1 || lists > 2 || (mb_ & 1)) return false;
     int active = B(d, 0x8D20) & 1, list = active; for (int i = 0; i < lists; i++) if (mx_ >= int(W(uiDs_, 0x4C00 + 2 * i)) && mx_ <= int(W(uiDs_, 0x4C04 + 2 * i)) && my_ >= int(W(uiDs_, 0x4C08)) && my_ <= int(W(uiDs_, 0x4C0A))) list = i;
-    const int page = 11; int n = W(d, uint16_t(0x497C + 2 * list)), top = W(d, uint16_t(0x4CD8 + 2 * list)), at = W(d, uint16_t(0x4978 + 2 * list)); if (n <= page || n > 100) return false;
-    int t = std::clamp(top + by, 0, n - page), s = std::clamp(at + by, t, std::min(n, t + page) - 1); if (t == top && s == at) return false;
+    const int page = 11; int n = W(d, uint16_t(0x497C + 2 * list)), top = W(d, uint16_t(0x4CD8 + 2 * list)), at = W(d, uint16_t(0x4978 + 2 * list)); if (n < 1 || n > 100 || (n <= page && !top)) return false; // a list that got shorter can still be scrolled down
+    int t = std::clamp(top + by, 0, std::max(0, n - page)), s = std::clamp(at + by, t, std::min(n, t + page) - 1); if (t == top && s == at) return false;
     SW(d, uint16_t(0x4CD8 + 2 * list), uint16_t(t)); SW(d, uint16_t(0x4978 + 2 * list), uint16_t(s)); SW(d, uint16_t(0x4978 + 2 * active), uint16_t(W(d, uint16_t(0x4978 + 2 * active)) + 1));
     uint16_t k = W(0, 0x41C); SW(0x40, k, 0x4800); SW(0, 0x41C, k + 2 >= 0x3E ? 0x1E : k + 2); return true;
 }
